@@ -36,9 +36,8 @@ export interface RosterTarget {
  * Bảng danh sách sinh viên của một ca thi.
  *
  * Nguyên tắc nghiệp vụ: cấm thi là ĐÁNH DẤU, không phải xoá. Sinh viên bị
- * cấm vẫn hiện trong danh sách, chỉ khác màu và có ghi chú — giám thị cần
- * đủ danh sách để đối chiếu, và sinh viên nộp học phí xong thì chỉ cần bỏ
- * đánh dấu, không phải xếp lại ca.
+ * cấm vẫn hiện trong danh sách, chỉ khác màu và có ghi chú; khi sinh viên
+ * nộp học phí xong thì chỉ cần bỏ đánh dấu, không phải xếp lại ca.
  */
 export function RosterDrawer({
   target,

@@ -261,7 +261,7 @@ def load_violations(ma_pa):
 
 
 def load_sessions(ma_pa=None, published=False):
-    """Ca thi của một phương án; published=True đọc từ view lịch đã công bố (cho SV/giám thị)."""
+    """Ca thi của một phương án; published=True đọc từ view lịch đã công bố cho sinh viên."""
     src = "v_lich_thi_cong_bo" if published else "lich_thi"
     where = "" if published else "WHERE lt.ma_pa = %s"
     return query_df(f"""
@@ -504,18 +504,18 @@ MOCK_TIME_SLOTS = pd.DataFrame({
 
 if "mock_sessions" not in st.session_state:
     st.session_state["mock_sessions"] = pd.DataFrame([
-        {"ma_lich": 101, "Ngày thi": "10/11/2026", "Ca thi": "Ca 1 (07:30 - 09:30)", "Học phần": "Cơ sở lập trình (IT101)", "ma_phong": "PM.01", "Phòng thi": "PM.01 (40 máy)", "so_sv": 38, "Trạng thái": "✅ Hợp lệ", "Giám thị": "TS. Nguyễn Văn A"},
-        {"ma_lich": 102, "Ngày thi": "10/11/2026", "Ca thi": "Ca 2 (09:45 - 11:45)", "Học phần": "Cấu trúc dữ liệu & GT (IT205)", "ma_phong": "PM.02", "Phòng thi": "PM.02 (45 máy)", "so_sv": 42, "Trạng thái": "✅ Hợp lệ", "Giám thị": "ThS. Trần Thị B"},
-        {"ma_lich": 103, "Ngày thi": "11/11/2026", "Ca thi": "Ca 1 (07:30 - 09:30)", "Học phần": "Học máy & AI (CS301)", "ma_phong": "PM.03 (GPU)", "Phòng thi": "PM.03 (GPU) (35 máy)", "so_sv": 32, "Trạng thái": "✅ Hợp lệ", "Giám thị": "TS. Nguyễn Văn A"},
-        {"ma_lich": 104, "Ngày thi": "11/11/2026", "Ca thi": "Ca 2 (09:45 - 11:45)", "Học phần": "Toán rời rạc (MATH101)", "ma_phong": "LT.101", "Phòng thi": "LT.101 (80 chỗ)", "so_sv": 75, "Trạng thái": "✅ Hợp lệ", "Giám thị": "TS. Phạm Minh D"},
-        {"ma_lich": 105, "Ngày thi": "12/11/2026", "Ca thi": "Ca 1 (07:30 - 09:30)", "Học phần": "Mạng máy tính (NET201)", "ma_phong": "PM.02", "Phòng thi": "PM.02 (45 máy)", "so_sv": 40, "Trạng thái": "✅ Hợp lệ", "Giám thị": "ThS. Lê Hoàng C"},
-        {"ma_lich": 106, "Ngày thi": "13/11/2026", "Ca thi": "Ca 1 (07:30 - 09:30)", "Học phần": "Hệ quản trị CSDL (DB102)", "ma_phong": "PM.01", "Phòng thi": "PM.01 (40 máy)", "so_sv": 39, "Trạng thái": "✅ Hợp lệ", "Giám thị": "ThS. Trần Thị B"}
+        {"ma_lich": 101, "Ngày thi": "10/11/2026", "Ca thi": "Ca 1 (07:30 - 09:30)", "Học phần": "Cơ sở lập trình (IT101)", "ma_phong": "PM.01", "Phòng thi": "PM.01 (40 máy)", "so_sv": 38, "Trạng thái": "✅ Hợp lệ"},
+        {"ma_lich": 102, "Ngày thi": "10/11/2026", "Ca thi": "Ca 2 (09:45 - 11:45)", "Học phần": "Cấu trúc dữ liệu & GT (IT205)", "ma_phong": "PM.02", "Phòng thi": "PM.02 (45 máy)", "so_sv": 42, "Trạng thái": "✅ Hợp lệ"},
+        {"ma_lich": 103, "Ngày thi": "11/11/2026", "Ca thi": "Ca 1 (07:30 - 09:30)", "Học phần": "Học máy & AI (CS301)", "ma_phong": "PM.03 (GPU)", "Phòng thi": "PM.03 (GPU) (35 máy)", "so_sv": 32, "Trạng thái": "✅ Hợp lệ"},
+        {"ma_lich": 104, "Ngày thi": "11/11/2026", "Ca thi": "Ca 2 (09:45 - 11:45)", "Học phần": "Toán rời rạc (MATH101)", "ma_phong": "LT.101", "Phòng thi": "LT.101 (80 chỗ)", "so_sv": 75, "Trạng thái": "✅ Hợp lệ"},
+        {"ma_lich": 105, "Ngày thi": "12/11/2026", "Ca thi": "Ca 1 (07:30 - 09:30)", "Học phần": "Mạng máy tính (NET201)", "ma_phong": "PM.02", "Phòng thi": "PM.02 (45 máy)", "so_sv": 40, "Trạng thái": "✅ Hợp lệ"},
+        {"ma_lich": 106, "Ngày thi": "13/11/2026", "Ca thi": "Ca 1 (07:30 - 09:30)", "Học phần": "Hệ quản trị CSDL (DB102)", "ma_phong": "PM.01", "Phòng thi": "PM.01 (40 máy)", "so_sv": 39, "Trạng thái": "✅ Hợp lệ"}
     ])
 
 if "incident_tickets" not in st.session_state:
     st.session_state["incident_tickets"] = [
-        {"Mã vé": "#TK101", "Phòng": "PM.01", "Nội dung": "Máy số 12 bị kẹt bàn phím", "Giám thị báo": "TS. Nguyễn Văn A", "Thời gian": "08:15 10/11/2026", "Xử lý": "Đang hỗ trợ"},
-        {"Mã vé": "#TK102", "Phòng": "PM.02", "Nội dung": "Cần thêm thư viện Python cho ca chiều", "Giám thị báo": "ThS. Trần Thị B", "Thời gian": "10:30 10/11/2026", "Xử lý": "Đã xử lý"}
+        {"Mã vé": "#TK101", "Phòng": "PM.01", "Nội dung": "Máy số 12 bị kẹt bàn phím", "Người báo": "Phòng Đào tạo", "Thời gian": "08:15 10/11/2026", "Xử lý": "Đang hỗ trợ"},
+        {"Mã vé": "#TK102", "Phòng": "PM.02", "Nội dung": "Cần thêm thư viện Python cho ca chiều", "Người báo": "Phòng Đào tạo", "Thời gian": "10:30 10/11/2026", "Xử lý": "Đã xử lý"}
     ]
 
 # Trạng thái tiến trình xếp lịch (TrangThaiPhuongAn trong class diagram)
@@ -581,13 +581,6 @@ ACCOUNTS = {
         "role": "Giáo vụ (Quản lý đào tạo)",
         "dept": "Phòng Đào tạo",
         "email": "ntmai@university.edu.vn"
-    },
-    "giamthi": {
-        "password": "giamthi",
-        "name": "TS. Nguyễn Văn A",
-        "role": "Giám thị (Cán bộ coi thi)",
-        "dept": "Khoa Công nghệ thông tin",
-        "email": "nva@university.edu.vn"
     },
     "admin": {
         "password": "admin",
@@ -762,12 +755,6 @@ else:
                 "📢 Duyệt & Công bố lịch",
                 "📈 Báo cáo sử dụng phòng"
             ]
-        elif user_role == "Giám thị (Cán bộ coi thi)":
-            menu_items = [
-                "📋 Lịch coi thi cá nhân",
-                "👥 Danh sách sinh viên phòng thi",
-                "⚠️ Báo cáo sự cố phòng thi/máy"
-            ]
         elif user_role == "Sinh viên":
             menu_items = [
                 "🔍 Tra cứu lịch thi cá nhân",
@@ -808,11 +795,11 @@ else:
                 steps_df = pd.DataFrame({
                     "Giai đoạn": ["1. Chuẩn bị dữ liệu", "2. Thiết lập ràng buộc", "3. Tạo & kiểm tra lịch", "4. Duyệt & Công bố", "5. Tra cứu & Báo cáo"],
                     "Hành động": [
-                        "Nhập học phần, phòng máy, giám thị",
+                        "Nhập học phần và phòng máy",
                         "Thiết lập quy định và tiêu chí xếp lịch",
                         "Bộ giải ILP/CSP tối ưu lịch thi",
                         "Phê duyệt & phát hành lịch thi",
-                        "Sinh viên & Giám thị xem lịch"
+                        "Sinh viên tra cứu lịch"
                     ],
                     "Trạng thái": ["✅ Hoàn tất", "✅ Hoàn tất", "⚡ Đã sinh phương án #1",
                                   "📢 Đã công bố" if st.session_state["schedule_status"] == "DA_CONG_BO" else ("⏳ Đã duyệt" if st.session_state["schedule_status"] == "DA_DUYET" else "📝 Bản nháp"),
@@ -826,9 +813,9 @@ else:
 
         elif selected_page == "📁 Quản lý dữ liệu":
             st.title("📁 Quản lý dữ liệu gốc")
-            st.caption("Nhập và quản lý danh mục học phần, phòng thi/máy và cán bộ coi thi (UC1, UC2, UC3, UC4)")
+            st.caption("Nhập và quản lý danh mục học phần, phòng thi/máy, khung giờ và sinh viên")
             t1, t2, t3, t4, t5, t6 = st.tabs(["📘 Học phần", "🏫 Phòng máy", "🎓 Sinh viên",
-                                              "🕒 Khung giờ & Giám thị", "🧪 Sinh dữ liệu mẫu", "📥 Nhập dữ liệu (Excel/CSV)"])
+                                              "🕒 Khung giờ", "🧪 Sinh dữ liệu mẫu", "📥 Nhập dữ liệu (Excel/CSV)"])
             with t1:
                 st.subheader("Danh mục học phần & Yêu cầu phần mềm (UC1)")
                 if not is_mock_mode:
@@ -903,7 +890,7 @@ else:
                     st.dataframe(MOCK_STUDENTS, use_container_width=True, hide_index=True)
 
             with t4:
-                st.subheader("Khung giờ thi & Giám thị (UC3)")
+                st.subheader("Khung giờ thi (UC3)")
                 if not is_mock_mode:
                     try:
                         kg_df = query_df(f"""
@@ -971,15 +958,15 @@ else:
             with c_p2:
                 if st.button("⚡ Kỳ thi Phụ / Trả nợ môn\n(Tập trung & Rút ngắn tiến độ)", use_container_width=True):
                     st.session_state["policy_gap"] = "Cho phép thi các ngày liên tiếp"
-                    st.session_state["policy_room_strategy"] = "Gom cụm theo tầng / nhà (Tiết kiệm điện & Giám thị)"
+                    st.session_state["policy_room_strategy"] = "Gom cụm theo tầng / nhà (Tiết kiệm điện)"
                     st.session_state["policy_spare"] = "Sử dụng 100% số máy hiện có"
                     st.session_state["policy_no_night"] = False
                     st.session_state["policy_no_sun"] = False
                     st.rerun()
             with c_p3:
-                if st.button("🌿 Tối ưu Cơ sở vật chất\n(Tiết kiệm năng lượng & Giám thị)", use_container_width=True):
+                if st.button("🌿 Tối ưu Cơ sở vật chất\n(Tiết kiệm năng lượng)", use_container_width=True):
                     st.session_state["policy_gap"] = "Giãn cách 1 - 2 ngày (Khuyên dùng)"
-                    st.session_state["policy_room_strategy"] = "Gom cụm theo tầng / nhà (Tiết kiệm điện & Giám thị)"
+                    st.session_state["policy_room_strategy"] = "Gom cụm theo tầng / nhà (Tiết kiệm điện)"
                     st.session_state["policy_spare"] = "Giữ 1 - 2 máy dự phòng sự cố (Khuyên dùng)"
                     st.session_state["policy_no_night"] = True
                     st.session_state["policy_no_sun"] = True
@@ -1017,12 +1004,6 @@ else:
                         "desc": "Mỗi phòng máy chỉ phục vụ duy nhất 1 ca thi trong 1 khung giờ, không xếp chồng chéo ca thi trong cùng không gian.",
                         "basis": "Quy định Quản lý Phòng máy"
                     },
-                    {
-                        "icon": "👨‍🏫",
-                        "title": "Định mức cán bộ coi thi",
-                        "desc": "Phân công tối thiểu 1 - 2 cán bộ coi thi trên mỗi phòng thi tùy theo quy mô số máy.",
-                        "basis": "Quy chế thi kết thúc học phần"
-                    }
                 ]
 
                 for r in rules_data:
@@ -1057,7 +1038,7 @@ else:
                     sel_no_sun = st.checkbox("Hạn chế thi ngày Chủ Nhật", value=st.session_state.get("policy_no_sun", True))
 
                 strat_choices = [
-                    "Gom cụm theo tầng / nhà (Tiết kiệm điện & Giám thị)",
+                    "Gom cụm theo tầng / nhà (Tiết kiệm điện)",
                     "Cân bằng tải phòng máy (Tránh dồn ép thiết bị)"
                 ]
                 cur_strat = st.session_state.get("policy_room_strategy", strat_choices[0])
@@ -1190,7 +1171,7 @@ else:
             elif cur_s == "DA_DUYET":
                 st.info("Trạng thái hiện tại: **ĐÃ PHÊ DUYỆT (DA_DUYET)** — Phương án đã đạt chuẩn, sẵn sàng công bố.")
             else:
-                st.success("Trạng thái hiện tại: **ĐÃ CÔNG BỐ (DA_CONG_BO)** — Sinh viên và Giám thị có thể tra cứu lịch chính thức.")
+                st.success("Trạng thái hiện tại: **ĐÃ CÔNG BỐ (DA_CONG_BO)** — Sinh viên có thể tra cứu lịch chính thức.")
 
             st.write("")
             c_a1, c_a2, c_a3 = st.columns(3)
@@ -1200,9 +1181,9 @@ else:
                     st.success("✅ Đã phê duyệt phương án lịch thi! Bây giờ bạn có thể phát hành công bố.")
                     st.rerun()
             with c_a2:
-                if st.button("📢 Phát hành & Công bố cho SV/Giám thị", use_container_width=True, disabled=(cur_s != "DA_DUYET")):
+                if st.button("📢 Phát hành & Công bố cho sinh viên", use_container_width=True, disabled=(cur_s != "DA_DUYET")):
                     st.session_state["schedule_status"] = "DA_CONG_BO"
-                    st.success("🎉 Đã công bố lịch thi chính thức lên cổng sinh viên và cán bộ coi thi!")
+                    st.success("🎉 Đã công bố lịch thi chính thức lên cổng sinh viên!")
                     st.rerun()
             with c_a3:
                 if st.button("↩️ Trả về Bản nháp để điều chỉnh", use_container_width=True, disabled=(cur_s == "NHAP")):
@@ -1214,10 +1195,9 @@ else:
             st.title("📈 Xuất lịch và báo cáo sử dụng phòng thi (UC12)")
             st.caption("Thống kê chi tiết tải phòng máy, tỷ lệ lấp đầy và hiệu suất thiết bị")
             
-            c1, c2, c3 = st.columns(3)
+            c1, c2 = st.columns(2)
             c1.metric("Tỷ lệ lấp đầy máy TB", "88.4%", "+3.2% so với HK trước", delta_color="off")
             c2.metric("Tỷ lệ sử dụng phòng máy", "78.5%", "12 / 16 phòng đang vận hành", delta_color="off")
-            c3.metric("Số ca bình quân / Giám thị", "4.2 ca", "Phân bổ đồng đều", delta_color="off")
 
             st.subheader("Số ca thi được bố trí theo từng phòng")
             chart_data = pd.DataFrame({
@@ -1228,67 +1208,6 @@ else:
 
             st.download_button("📥 Xuất báo cáo sử dụng phòng máy (Excel/CSV)", data=chart_data.to_csv().encode("utf-8-sig"),
                                file_name="bao_cao_su_dung_phong.csv", mime="text/csv")
-
-    # -------------------------------------------------------------------------
-    # 2. CÁN BỘ COI THI (GIÁM THỊ)
-    # -------------------------------------------------------------------------
-    elif user_role == "Giám thị (Cán bộ coi thi)":
-        if selected_page == "📋 Lịch coi thi cá nhân":
-            st.title("📋 Lịch coi thi cá nhân của bạn (UC13)")
-            st.caption(f"Cán bộ: **{user['name']}** - {user['dept']}")
-            
-            g_schedule = pd.DataFrame({
-                "Ngày thi": ["10/11/2026", "11/11/2026", "13/11/2026"],
-                "Ca thi": ["Ca 1 (07:30 - 09:30)", "Ca 1 (07:30 - 09:30)", "Ca 1 (07:30 - 09:30)"],
-                "Học phần": ["Cơ sở lập trình (IT101)", "Học máy & AI (CS301)", "Hệ quản trị CSDL (DB102)"],
-                "Phòng thi": ["PM.01 (Tầng 2 - Nhà A)", "PM.03 (GPU) (Tầng 3 - Nhà A)", "PM.01 (Tầng 2 - Nhà A)"],
-                "Vai trò": ["Giám thị chính (GT1)", "Giám thị chính (GT1)", "Giám thị 2 (GT2)"],
-                "Trạng thái ca": ["Đã xác nhận", "Chờ xác nhận", "Đã xác nhận"]
-            })
-            st.dataframe(g_schedule, use_container_width=True, hide_index=True)
-            if st.button("✅ Xác nhận tham gia tất cả các ca coi thi"):
-                st.success("Đã ghi nhận xác nhận tham gia coi thi của bạn tới Phòng Đào tạo!")
-
-        elif selected_page == "👥 Danh sách sinh viên phòng thi":
-            st.title("👥 Danh sách sinh viên trong ca coi thi")
-            pick_slot = st.selectbox("Chọn ca thi cần điểm danh", [
-                "10/11/2026 - Ca 1: IT101 tại PM.01 (38 sinh viên)",
-                "11/11/2026 - Ca 1: CS301 tại PM.03 (GPU) (32 sinh viên)"
-            ])
-            st.caption(f"Danh sách thí sinh ca thi: **{pick_slot}**")
-            
-            sv_list = pd.DataFrame({
-                "Vị trí máy": ["Máy 01", "Máy 02", "Máy 03", "Máy 04", "Máy 05", "Máy 06"],
-                "MSSV": ["SV21090001", "SV21090002", "SV21090003", "SV21090004", "SV21090005", "SV21090006"],
-                "Họ và tên": ["Nguyễn Văn An", "Trần Thị Bình", "Lê Hoàng Cường", "Phạm Minh Đức", "Hoàng Thuỳ Linh", "Vũ Quốc Tuấn"],
-                "Lớp": ["CNTT K21A", "CNTT K21A", "CNTT K21B", "KTPM K21A", "HTTT K21B", "CNTT K21B"],
-                "Điểm danh": ["Có mặt", "Có mặt", "Vắng", "Có mặt", "Có mặt", "Có mặt"]
-            })
-            st.dataframe(sv_list, use_container_width=True, hide_index=True)
-            st.download_button("🖨️ Xuất danh sách ký tên & nộp bài (CSV)", data=sv_list.to_csv(index=False).encode("utf-8-sig"),
-                               file_name="ds_sinh_vien_phong_thi.csv", mime="text/csv")
-
-        elif selected_page == "⚠️ Báo cáo sự cố phòng thi/máy":
-            st.title("⚠️ Báo cáo sự cố thiết bị tại phòng thi")
-            st.caption("Gửi cảnh báo tức thời tới IT Helpdesk")
-            room_opts = query_df("SELECT ma_phong FROM phong_may ORDER BY ma_phong")["ma_phong"].tolist() or ["(chưa có phòng)"]
-            with st.form("incident_form"):
-                room_pick = st.selectbox("Phòng xảy ra sự cố", ["PM.01", "PM.02", "PM.03 (GPU)", "PM.04"])
-                issue_type = st.selectbox("Loại sự cố", ["Hỏng chuột/bàn phím/máy tính", "Mất kết nối mạng nộp bài", "Lỗi phần mềm/thiếu compiler", "Sự cố điện/điều hòa"])
-                seat_num = st.text_input("Vị trí máy bị lỗi", placeholder="VD: Máy số 12")
-                desc = st.text_area("Mô tả ngắn gọn")
-                sub = st.form_submit_button("🚨 Gửi thông báo khẩn cấp", type="primary")
-                if sub:
-                    new_ticket = {
-                        "Mã vé": f"#TK{len(st.session_state['incident_tickets']) + 101}",
-                        "Phòng": room_pick,
-                        "Nội dung": f"[{seat_num}] {issue_type}: {desc}" if desc else f"[{seat_num}] {issue_type}",
-                        "Giám thị báo": user["name"],
-                        "Thời gian": datetime.now().strftime("%H:%M %d/%m/%Y"),
-                        "Xử lý": "Đang hỗ trợ"
-                    }
-                    st.session_state["incident_tickets"].insert(0, new_ticket)
-                    st.success("🚨 Đã gửi sự cố tới bộ phận kỹ thuật IT trực phòng máy!")
 
     # -------------------------------------------------------------------------
     # 3. SINH VIÊN
@@ -1375,7 +1294,7 @@ else:
             with st.expander("➕ Thêm tài khoản mới"):
                 c_u1, c_u2 = st.columns(2)
                 c_u1.text_input("Tên đăng nhập mới")
-                c_u2.selectbox("Vai trò", ["Giáo vụ (Quản lý đào tạo)", "Giám thị (Cán bộ coi thi)", "Sinh viên", "Quản trị viên (IT Helpdesk)"])
+                c_u2.selectbox("Vai trò", ["Giáo vụ (Quản lý đào tạo)", "Sinh viên", "Quản trị viên (IT Helpdesk)"])
                 st.button("Tạo tài khoản")
 
         elif selected_page == "🛠️ Giám sát & Hỗ trợ kỹ thuật":
@@ -1387,7 +1306,7 @@ else:
             c3.metric("Trạng thái Solver Engine", "Sẵn sàng", "v1.6 (Active)", delta_color="off")
 
             st.write("")
-            st.subheader("Phiếu sự cố báo về từ Giám thị các phòng thi")
+            st.subheader("Phiếu sự cố kỹ thuật phòng thi")
             st.caption("Các cảnh báo sự cố kỹ thuật theo thời gian thực từ phòng thi:")
             
             tickets_df = pd.DataFrame(st.session_state["incident_tickets"])

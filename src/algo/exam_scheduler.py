@@ -162,17 +162,6 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
     for cs in groups:
         for t in T:
             model.Add(sum(Y(c, t) for c in cs) <= 1)
-    # Every active exam day uses at least two distinct shifts, so daily proctor
-    # assignments can satisfy the minimum-two-shifts rule.
-    active_day = {d: model.NewBoolVar(f"active_day_{i}") for i, d in enumerate(days)}
-    used_shift = {t: model.NewBoolVar(f"used_shift_{t}") for t in T}
-    for t in T:
-        scheduled = sum(Y(c, t) for c in C)
-        model.Add(scheduled >= used_shift[t])
-        model.Add(scheduled <= len(C) * used_shift[t])
-        model.Add(used_shift[t] <= active_day[slot_day[t]])
-    for d in days:
-        model.Add(sum(used_shift[t] for t in T if slot_day[t] == d) >= 2 * active_day[d])
     # C7: room opened
     for (c, r, t), var in x.items():
         model.Add(var <= w[r])

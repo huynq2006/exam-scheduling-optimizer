@@ -34,6 +34,7 @@ export default function SolvePage() {
   const [draft, setDraft] = useState(params);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
 
   const working = ROOMS.filter((r) => r.tinhTrang === "Working");
   const examDays = new Set(SLOTS.map((s) => s.ngayThi)).size;
@@ -45,9 +46,11 @@ export default function SolvePage() {
   async function solve() {
     setRunning(true);
     setError(null);
+    setSuccess(null);
     saveParams(draft);
     const outcome = await runSolver(draft);
     if (!outcome.ok) setError(outcome.message);
+    else setSuccess(outcome.message);
     setRunning(false);
   }
 
@@ -216,6 +219,11 @@ export default function SolvePage() {
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span className="flex-1 leading-relaxed">{error}</span>
             </div>
+          ) : null}
+          {success ? (
+            <p className="mt-4 rounded-lg bg-emerald-50 px-3.5 py-2.5 text-[12.5px] text-emerald-800 ring-1 ring-inset ring-emerald-200">
+              {success}
+            </p>
           ) : null}
         </Card>
 

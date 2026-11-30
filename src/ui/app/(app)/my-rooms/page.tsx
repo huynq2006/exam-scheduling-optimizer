@@ -206,7 +206,7 @@ export default function MyRoomsPage() {
       <Card className="mt-4">
         <CardHeader
           title="Trước khi vào thi"
-          desc="Có mặt trước giờ bắt đầu 15 phút. Ngồi đúng số máy. Nếu máy hỏng, báo giám thị, đừng tự đổi máy."
+          desc="Có mặt trước giờ bắt đầu 15 phút. Ngồi đúng số máy. Nếu máy hỏng, báo bộ phận hỗ trợ; đừng tự đổi máy."
         />
       </Card>
     </>

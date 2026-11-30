@@ -1,8 +1,16 @@
-import { query } from "./db";
-import type { Enrollment, Room, Slot, Student, StudentExam, Subject } from "./types";
+import { query, type DbRole } from "./db";
+import type {
+  Enrollment,
+  Room,
+  Slot,
+  Student,
+  StudentExam,
+  Subject,
+} from "./types";
 
 /**
- * Đọc dữ liệu đầu vào cho bộ giải từ MySQL (replica) và map sang kiểu của UI.
+ * Đọc dữ liệu đầu vào cho bộ giải từ MySQL và map sang kiểu của UI.
+ * Mặc định đọc replica; thao tác xếp lịch đọc master để lưu kết quả nhất quán.
  *
  * Nguồn: sinh_vien, mon_thi (+ mon_thi_phan_mem), phong_may (+ phong_may_phan_mem),
  * khung_gio, và dang_ky_thi (đăng ký thật của sinh viên).
@@ -64,7 +72,7 @@ function splitList(value: string | null): string[] {
     .filter(Boolean);
 }
 
-export async function fetchSubjects(): Promise<Subject[]> {
+export async function fetchSubjects(role: DbRole = "slave"): Promise<Subject[]> {
   const rows = await query<SubjectRow>(`
     SELECT m.ma_mon, m.ten_mon, m.so_tin_chi, m.thoi_luong_phut, m.hinh_thuc,
            GROUP_CONCAT(DISTINCT pm.ten_pm ORDER BY pm.ten_pm SEPARATOR '||') AS phan_mem
@@ -73,7 +81,7 @@ export async function fetchSubjects(): Promise<Subject[]> {
       LEFT JOIN phan_mem pm        ON pm.ma_pm = r.ma_pm
      GROUP BY m.ma_mon, m.ten_mon, m.so_tin_chi, m.thoi_luong_phut, m.hinh_thuc
      ORDER BY m.ma_mon
-  `);
+  `, [], role);
 
   return rows.map((r) => ({
     maMon: r.ma_mon,
@@ -85,7 +93,7 @@ export async function fetchSubjects(): Promise<Subject[]> {
   }));
 }
 
-export async function fetchRooms(): Promise<Room[]> {
+export async function fetchRooms(role: DbRole = "slave"): Promise<Room[]> {
   const rows = await query<RoomRow>(`
     SELECT p.ma_phong, p.ten_phong, p.toa_nha, p.tang, p.suc_chua,
            p.he_dieu_hanh, p.tinh_trang,
@@ -96,7 +104,7 @@ export async function fetchRooms(): Promise<Room[]> {
      GROUP BY p.ma_phong, p.ten_phong, p.toa_nha, p.tang, p.suc_chua,
               p.he_dieu_hanh, p.tinh_trang
      ORDER BY p.ma_phong
-  `);
+  `, [], role);
 
   return rows.map((r) => ({
     maPhong: r.ma_phong,
@@ -110,12 +118,12 @@ export async function fetchRooms(): Promise<Room[]> {
   }));
 }
 
-export async function fetchSlots(): Promise<Slot[]> {
+export async function fetchSlots(role: DbRole = "slave"): Promise<Slot[]> {
   const rows = await query<SlotRow>(`
     SELECT ma_khung, ngay_thi, ca_thi, gio_bat_dau, gio_ket_thuc
       FROM khung_gio
      ORDER BY ngay_thi, ca_thi
-  `);
+  `, [], role);
 
   return rows.map((r) => ({
     maKhung: Number(r.ma_khung),
@@ -126,12 +134,12 @@ export async function fetchSlots(): Promise<Slot[]> {
   }));
 }
 
-export async function fetchStudents(): Promise<Student[]> {
+export async function fetchStudents(role: DbRole = "slave"): Promise<Student[]> {
   const rows = await query<StudentRow>(`
     SELECT ma_sv, ho_ten, ngay_sinh, gioi_tinh, email, lop, khoa
       FROM sinh_vien
      ORDER BY ma_sv
-  `);
+  `, [], role);
 
   return rows.map((r) => ({
     maSv: r.ma_sv,
@@ -147,12 +155,12 @@ export async function fetchStudents(): Promise<Student[]> {
 /**
  * Đăng ký môn là đầu vào độc lập với lịch đã xếp, được lưu trong dang_ky_mon.
  */
-export async function fetchEnrollment(): Promise<Enrollment[]> {
+export async function fetchEnrollment(role: DbRole = "slave"): Promise<Enrollment[]> {
   const rows = await query<EnrollmentRow>(`
     SELECT ma_sv, ma_mon
       FROM dang_ky_mon
      ORDER BY ma_sv, ma_mon
-  `);
+  `, [], role);
 
   return rows.map((r) => ({ maSv: r.ma_sv, maMon: r.ma_mon }));
 }
@@ -165,13 +173,13 @@ export interface Dataset {
   enrollment: Enrollment[];
 }
 
-export async function fetchDataset(): Promise<Dataset> {
+export async function fetchDataset(role: DbRole = "slave"): Promise<Dataset> {
   const [subjects, rooms, slots, students, enrollment] = await Promise.all([
-    fetchSubjects(),
-    fetchRooms(),
-    fetchSlots(),
-    fetchStudents(),
-    fetchEnrollment(),
+    fetchSubjects(role),
+    fetchRooms(role),
+    fetchSlots(role),
+    fetchStudents(role),
+    fetchEnrollment(role),
   ]);
 
   return { subjects, rooms, slots, students, enrollment };

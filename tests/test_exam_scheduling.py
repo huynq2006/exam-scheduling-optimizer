@@ -1,11 +1,13 @@
 from datetime import date, time
+import json
+from io import StringIO
 
 import pytest
 
+from src.algo import solve_cli
 from scripts.generate_data import (
-    assign_proctors,
-    generated_proctor,
     generated_students,
+    generate_all,
     insert_students,
 )
 from src.algo.exam_scheduler import schedule_cp_sat
@@ -39,6 +41,86 @@ def test_generated_students_insert_matches_schema_without_exam_status():
     assert len(connection.recording_cursor.values[0]) == len(required_fields)
 
 
+def test_generate_all_creates_input_data_without_running_or_saving_a_schedule(monkeypatch):
+    class Cursor:
+        def __init__(self):
+            self.statements = []
+
+        def execute(self, sql, params=None):
+            self.statements.append(sql)
+
+        def executemany(self, sql, values):
+            self.statements.append(sql)
+
+        def fetchone(self):
+            return {"ro": 0}
+
+        def close(self):
+            pass
+
+    class Connection:
+        def __init__(self):
+            self.recording_cursor = Cursor()
+
+        def cursor(self):
+            return self.recording_cursor
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+    def fail_if_scheduled(*args, **kwargs):
+        pytest.fail("Data generation must not run the scheduler")
+
+    monkeypatch.setattr("scripts.generate_data.schedule_exams", fail_if_scheduled)
+    connection = Connection()
+
+    summary = generate_all(connection, 4, 3, 2, 1, seed=42, log=lambda _: None)
+
+    statements = connection.recording_cursor.statements
+    assert any("INSERT INTO khung_gio" in sql for sql in statements)
+    assert any("INSERT INTO dang_ky_mon" in sql for sql in statements)
+    assert not any(
+        f"INSERT INTO {table}" in sql
+        for sql in statements
+        for table in ("phuong_an", "lich_thi", "dang_ky_thi")
+    )
+    assert summary["slots"] == 4
+    assert summary["course_registrations"] > 0
+
+
+def test_solve_cli_accepts_ui_payload_and_maps_enrollment(monkeypatch, capsys):
+    payload = {
+        "subjects": [{"maMon": "M1", "thoiLuongPhut": 60}],
+        "rooms": [{"maPhong": "P1", "sucChua": 30, "tinhTrang": "Working"}],
+        "slots": [{
+            "maKhung": 1,
+            "ngayThi": "2026-12-01",
+            "caThi": 1,
+            "gioBd": "07:00",
+            "gioKt": "09:00",
+        }],
+        "students": [{"ma_sv": "SV1", "lop": "CNTT"}],
+        "enrollment": [{"maSv": "SV1", "maMon": "M1"}],
+    }
+
+    def fake_schedule(**kwargs):
+        assert kwargs["subjects"] == [{"ma_mon": "M1", "thoi_luong_phut": 60}]
+        assert kwargs["enrolled"] == {"M1": ["SV1"]}
+        return [], [], [], {"status": "FEASIBLE", "solve_time": 0}
+
+    monkeypatch.setattr(solve_cli, "schedule_cp_sat", fake_schedule)
+    monkeypatch.setattr("sys.stdin", StringIO(json.dumps(payload)))
+
+    solve_cli.main()
+
+    result = json.loads(capsys.readouterr().out)
+    assert result["unscheduled"] == []
+    assert result["stats"]["status"] == "FEASIBLE"
+
+
 def _slots():
     return [
         {
@@ -56,45 +138,6 @@ def _slots():
             "gio_ket_thuc": time(11, 30),
         },
     ]
-
-
-def test_generated_proctors_are_complete_records():
-    proctors = generated_proctor(3)
-
-    assert len(proctors) == 3
-    assert len({proctor["ma_gt"] for proctor in proctors}) == 3
-    assert all(proctor["ma_gt"].startswith("GT") for proctor in proctors)
-    assert all({"ngay_sinh", "gioi_tinh", "email", "so_dien_thoai", "khoa"} <= proctor.keys()
-               for proctor in proctors)
-
-
-def test_proctor_assignments_cover_sessions_without_shift_conflicts():
-    sessions = [
-        {"ma_lich": 1, "ma_khung": 1},
-        {"ma_lich": 2, "ma_khung": 2},
-    ]
-    proctors = [{"ma_gt": "GT1"}, {"ma_gt": "GT2"}]
-
-    assignments = assign_proctors(sessions, _slots(), proctors)
-    by_session = {}
-    by_proctor = {}
-    for assignment in assignments:
-        by_session.setdefault(assignment["ma_lich"], []).append(assignment["ma_gt"])
-        by_proctor.setdefault(assignment["ma_gt"], []).append(assignment["ma_khung"])
-
-    assert set(by_session) == {1, 2}
-    assert all(1 <= len(assigned) <= 2 for assigned in by_session.values())
-    assert all(len(set(shifts)) == len(shifts) for shifts in by_proctor.values())
-    assert all(len(set(shifts)) >= 2 for shifts in by_proctor.values())
-
-
-def test_proctor_assignment_rejects_a_day_with_only_one_exam_shift():
-    with pytest.raises(ValueError, match="ít nhất 2 ca/ngày"):
-        assign_proctors(
-            [{"ma_lich": 1, "ma_khung": 1}],
-            _slots(),
-            [{"ma_gt": "GT1"}],
-        )
 
 
 def test_subject_over_room_capacity_uses_combined_eligible_capacity():
@@ -122,3 +165,22 @@ def test_subject_over_room_capacity_uses_combined_eligible_capacity():
     assert {registration["ma_sv"] for registration in registrations} == {
         student["ma_sv"] for student in students
     }
+
+
+def test_scheduler_allows_a_day_with_a_single_exam_shift():
+    students = [{"ma_sv": "SV1", "lop": "CNTT"}]
+    sessions, _, unscheduled, _ = schedule_cp_sat(
+        students=students,
+        subjects=[{"ma_mon": "M1", "thoi_luong_phut": 60}],
+        rooms=[{"ma_phong": "P1", "suc_chua": 1, "tinh_trang": "Working"}],
+        room_software=[],
+        subject_software=[],
+        slots=_slots()[:1],
+        enrolled={"M1": ["SV1"]},
+        random_scores=False,
+        time_limit=5,
+        workers=1,
+    )
+
+    assert not unscheduled
+    assert len(sessions) == 1

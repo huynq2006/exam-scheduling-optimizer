@@ -150,6 +150,47 @@ export default function SolutionPage() {
     );
   }
 
+  const slotSnapshotIsCurrent =
+    Array.isArray(result.slotSnapshot) &&
+    result.slotSnapshot.length === SLOTS.length &&
+    result.slotSnapshot.every((snapshot) => {
+      const current = SLOT_BY_CODE.get(snapshot.maKhung);
+      return (
+        current !== undefined &&
+        current.ngayThi === snapshot.ngayThi &&
+        current.caThi === snapshot.caThi &&
+        current.gioBd === snapshot.gioBd &&
+        current.gioKt === snapshot.gioKt
+      );
+    });
+
+  if (!slotSnapshotIsCurrent) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Xếp lịch"
+          title="Lịch thi đã xếp"
+          desc="Khung giờ thi đã thay đổi kể từ lần xếp lịch này."
+        />
+        <Card>
+          <div className="py-8 text-center">
+            <AlertTriangle className="mx-auto h-6 w-6 text-amber-600" />
+            <p className="mt-3 text-[13px] font-medium text-ink-800">
+              Không thể hiển thị kết quả cũ với khung giờ hiện tại
+            </p>
+            <p className="mx-auto mt-2 max-w-lg text-[12.5px] leading-relaxed text-ink-500">
+              Mã khung giờ có thể đã được gán sang ngày hoặc ca khác trong cơ sở dữ liệu.
+              Hãy xếp lại lịch để tránh hiển thị sai ngày thi.
+            </p>
+            <Link href="/solve" className="mt-4 inline-flex">
+              <Button variant="primary">Xếp lại lịch</Button>
+            </Link>
+          </div>
+        </Card>
+      </>
+    );
+  }
+
   const days = Array.from(
     new Set(result.sessions.map((s) => SLOT_BY_CODE.get(s.maKhung)?.ngayThi ?? "")),
   )

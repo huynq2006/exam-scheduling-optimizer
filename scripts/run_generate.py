@@ -1,10 +1,9 @@
-"""Non-interactive runner for generate_data.generate_all().
+"""Generate default input data without creating an exam schedule.
 
 Usage:
     python scripts/run_generate.py [n_students] [n_subjects] [n_rooms] [n_days] [seed]
 
-This supplies data-volume arguments so the dataset can be regenerated from a
-script or CI; the backend selects its scheduling strategy automatically.
+The UI invokes the backend scheduler separately, using the current solver parameters.
 Apply database/03.trang_thai_thi.sql after database/01.schema.sql before running it.
 """
 import os
@@ -36,18 +35,14 @@ def main():
             n_rooms,
             n_days,
             seed=seed,
-            time_limit=30,
         )
     finally:
         connection.close()
 
-    print(f"Plan ma_pa={summary['ma_pa']} published={summary['published']}")
-    print(f"Solver: {summary['solver']}")
     print(f"Students={summary['students']} Subjects={summary['subjects']} "
-          f"Rooms={summary['rooms']} (maintenance={summary['rooms_maintenance']})")
-    print(f"Slots={summary['slots']} Sessions={summary['sessions']} "
-          f"Registrations={summary['registrations']}")
-    print(f"Unscheduled={summary['unscheduled']}")
+          f"Rooms={summary['rooms']} (maintenance={summary['rooms_maintenance']}) "
+          f"Course registrations={summary['course_registrations']} Slots={summary['slots']}")
+    print("Input data generated. Use the UI to run the exam scheduler.")
 
 
 if __name__ == "__main__":

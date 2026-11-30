@@ -16,10 +16,6 @@ CREATE TABLE IF NOT EXISTS dang_ky_mon (
     CONSTRAINT fk_dkm_mon FOREIGN KEY (ma_mon) REFERENCES mon_thi(ma_mon) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
--- Tham số giới hạn tổng số cán bộ coi thi trong một khung (C7) - chỉnh theo quy chế
-SET @sv_moi_cbct = 30;        -- số sinh viên / 1 cán bộ coi thi
-SET @cbct_toi_da = 1000000;   -- S_t: số cán bộ tối đa mỗi khung giờ
-
 -- ---------------------------------------------------------------------
 -- 0. Phạm vi kiểm tra: một phương án (ma_pa)
 --    Đổi sang phương án khác bằng cách thay thân view, ví dụ:  SELECT 7 AS ma_pa
@@ -110,25 +106,6 @@ SELECT d.ma_sv, l.ma_khung, COUNT(*) AS so_buoi, GROUP_CONCAT(l.ma_mon) AS cac_m
 FROM vv_dk d JOIN vv_lich l ON l.ma_lich = d.ma_lich
 GROUP BY d.ma_sv, l.ma_khung HAVING COUNT(*) > 1;
 
--- C5: mỗi buổi thi có 1-2 giám thị
-CREATE OR REPLACE VIEW vv_c5_so_giam_thi AS
-SELECT l.ma_lich, COUNT(pc.ma_gt) AS so_giam_thi
-FROM vv_lich l
-LEFT JOIN phan_cong_giam_thi pc ON pc.ma_lich = l.ma_lich
-                               AND pc.ma_pa = l.ma_pa
-GROUP BY l.ma_lich
-HAVING COUNT(pc.ma_gt) < 1 OR COUNT(pc.ma_gt) > 2;
-
--- C6: giám thị được phân công ít nhất hai ca khác nhau trong mỗi ngày đã làm việc
-CREATE OR REPLACE VIEW vv_c6_giam_thi_du_ca AS
-SELECT pc.ma_gt, k.ngay_thi, COUNT(DISTINCT k.ca_thi) AS so_ca
-FROM phan_cong_giam_thi pc
-JOIN vv_lich l ON l.ma_lich = pc.ma_lich
-              AND l.ma_pa = pc.ma_pa
-JOIN khung_gio k ON k.ma_khung = pc.ma_khung
-GROUP BY pc.ma_gt, k.ngay_thi
-HAVING COUNT(DISTINCT k.ca_thi) < 2;
-
 -- ---------------------------------------------------------------------
 -- 3. BẢNG TÓM TẮT: mỗi dòng một kiểm tra
 -- ---------------------------------------------------------------------
@@ -142,27 +119,10 @@ UNION ALL SELECT 'C2b Trung phong + khung gio',         COUNT(*), IF(COUNT(*)=0,
 UNION ALL SELECT 'C3  Si so vuot suc chua',             COUNT(*), IF(COUNT(*)=0,'OK','LOI') FROM vv_c3_vuot_suc_chua
 UNION ALL SELECT 'C3b So may ngoai 1..suc chua',        COUNT(*), IF(COUNT(*)=0,'OK','LOI') FROM vv_c3b_so_may_sai
 UNION ALL SELECT 'C3c Phong thieu phan mem',            COUNT(*), IF(COUNT(*)=0,'OK','LOI') FROM vv_c3c_thieu_phan_mem
-UNION ALL SELECT 'C4  SV thi 2 buoi cung khung',        COUNT(*), IF(COUNT(*)=0,'OK','LOI') FROM vv_c4_sv_trung_khung
-UNION ALL SELECT 'C5  So giam thi moi buoi',             COUNT(*), IF(COUNT(*)=0,'OK','LOI') FROM vv_c5_so_giam_thi
-UNION ALL SELECT 'C6  Giam thi du 2 ca/ngay',            COUNT(*), IF(COUNT(*)=0,'OK','LOI') FROM vv_c6_giam_thi_du_ca
-UNION ALL SELECT 'C7  Khung vuot so can bo coi thi',    COUNT(*), IF(COUNT(*)=0,'OK','LOI')
-FROM (SELECT ma_khung
-      FROM vv_si_so
-      GROUP BY ma_khung
-      HAVING SUM(GREATEST(2, CEIL(si_so / @sv_moi_cbct))) > @cbct_toi_da) c6;
+UNION ALL SELECT 'C4  SV thi 2 buoi cung khung',        COUNT(*), IF(COUNT(*)=0,'OK','LOI') FROM vv_c4_sv_trung_khung;
 
 -- ---------------------------------------------------------------------
--- 4. Chi tiết C7 (cần tham số @ nên không tạo view)
--- ---------------------------------------------------------------------
-SELECT ma_khung,
-       SUM(GREATEST(2, CEIL(si_so / @sv_moi_cbct))) AS can_bo_can,
-       @cbct_toi_da AS toi_da
-FROM vv_si_so
-GROUP BY ma_khung
-HAVING can_bo_can > @cbct_toi_da;
-
--- ---------------------------------------------------------------------
--- 5. CHỈ SỐ CHẤT LƯỢNG (không phải lỗi, dùng để so sánh thuật toán - tầng 2)
+-- 4. CHỈ SỐ CHẤT LƯỢNG (không phải lỗi, dùng để so sánh thuật toán - tầng 2)
 --    Z1: khung trống của các phòng đã mở;  Z2: số lần SV bị dồn >1 buổi/ngày (theo SV)
 -- ---------------------------------------------------------------------
 SELECT

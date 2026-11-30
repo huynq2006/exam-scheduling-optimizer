@@ -46,8 +46,7 @@ export function StatusPill({
 /**
  * Bảng trượt dùng cho danh sách sinh viên của một ca thi.
  *
- * Đóng bằng Escape và bằng bấm nền, vì đây là bảng tra cứu nhanh: giám thị
- * mở ra xem rồi đóng, không nên bắt họ đi tìm nút.
+ * Đóng bằng Escape và bằng bấm nền để bảng tra cứu nhanh không cần điều hướng.
  */
 export function Drawer({
   open,
