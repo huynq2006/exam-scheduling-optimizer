@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { fetchDataset } from "@/lib/repository";
+import { publishSchedule, ScheduleConflictError } from "@/lib/schedule-persistence";
 import type { SolverParams } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -105,7 +106,7 @@ export async function POST(request: Request) {
   // Đầu vào lấy từ MySQL, không còn dùng hằng số trong bundle.
   let dataset;
   try {
-    dataset = await fetchDataset();
+    dataset = await fetchDataset("master");
   } catch (err) {
     return NextResponse.json(
       {
@@ -126,12 +127,11 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   }
-
   const payload = JSON.stringify({
     subjects: dataset.subjects,
     rooms: dataset.rooms,
     slots: dataset.slots,
-    students: dataset.students.map((s) => ({ ma_sv: s.maSv })),
+    students: dataset.students.map((s) => ({ ma_sv: s.maSv, lop: s.lop })),
     enrollment: dataset.enrollment,
     params,
     randomScores: false,
@@ -146,10 +146,83 @@ export async function POST(request: Request) {
     }
     try {
       const result = await runSolver(candidate, payload);
-      if (result.code === 0 && result.stdout.trim()) {
-        return NextResponse.json({ ...JSON.parse(result.stdout), python: label });
+      if (result.code !== 0 || !result.stdout.trim()) {
+        return NextResponse.json(
+          {
+            error: "Bộ giải không thể tạo lịch.",
+            detail: result.stderr.trim().slice(0, 1000),
+          },
+          { status: 422 },
+        );
       }
-      errors.push(`${label}: exit ${result.code} ${result.stderr.trim().slice(0, 400)}`);
+
+      let solved;
+      try {
+        solved = JSON.parse(result.stdout);
+      } catch (err) {
+        return NextResponse.json(
+          {
+            error: "Bộ giải trả về kết quả không hợp lệ.",
+            detail: (err as Error).message,
+          },
+          { status: 502 },
+        );
+      }
+
+      if (solved.unscheduled?.length) {
+        return NextResponse.json(
+          {
+            error: `Còn ${solved.unscheduled.length} lượt đăng ký chưa xếp được; chưa lưu hoặc công bố phương án.`,
+            unscheduled: solved.unscheduled,
+            stats: solved.stats,
+          },
+          { status: 409 },
+        );
+      }
+      if (!solved.sessions?.length) {
+        return NextResponse.json(
+          { error: "Bộ giải không tạo được ca thi nào; chưa lưu phương án." },
+          { status: 409 },
+        );
+      }
+
+      try {
+        const saved = await publishSchedule(
+          solved.sessions,
+          solved.registrations,
+          dataset.slots,
+        );
+        const savedSessions = solved.sessions.map((session: { ma_lich: number }) => ({
+          ...session,
+          ma_lich: saved.sessionIds.get(session.ma_lich),
+        }));
+        const savedRegistrations = solved.registrations.map(
+          (registration: { ma_lich: number }) => ({
+            ...registration,
+            ma_lich: saved.sessionIds.get(registration.ma_lich),
+          }),
+        );
+        return NextResponse.json({
+          ...solved,
+          sessions: savedSessions,
+          registrations: savedRegistrations,
+          slotSnapshot: dataset.slots,
+          maPa: saved.maPa,
+          published: true,
+          python: label,
+        });
+      } catch (err) {
+        return NextResponse.json(
+          {
+            error:
+              err instanceof ScheduleConflictError
+                ? err.message
+                : "Không thể ghi và công bố phương án vào cơ sở dữ liệu.",
+            detail: (err as Error).message,
+          },
+          { status: err instanceof ScheduleConflictError ? 409 : 500 },
+        );
+      }
     } catch (err) {
       errors.push(`${label}: ${(err as Error).message}`);
     }

@@ -162,6 +162,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           maPhong: String(s.ma_phong),
           maKhung: Number(s.ma_khung),
         })),
+        slotSnapshot: (data.slotSnapshot ?? []).map((s: Record<string, unknown>) => ({
+          maKhung: Number(s.maKhung),
+          ngayThi: String(s.ngayThi),
+          caThi: Number(s.caThi),
+          gioBd: String(s.gioBd),
+          gioKt: String(s.gioKt),
+        })),
         registrations: (data.registrations ?? []).map((r: Record<string, unknown>) => ({
           maSv: String(r.ma_sv),
           maLich: Number(r.ma_lich),
@@ -188,7 +195,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
 
       setState((prev) => ({ ...prev, params, result }));
-      return { ok: true, message: "" };
+      return {
+        ok: true,
+        message: `Phương án #${data.maPa} đã được lưu và công bố.`,
+      };
     } catch (err) {
       return { ok: false, message: `Không gọi được API bộ giải: ${(err as Error).message}` };
     }

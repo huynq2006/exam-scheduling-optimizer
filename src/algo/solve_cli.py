@@ -47,15 +47,18 @@ def main():
         {
             "ma_khung": int(t["maKhung"]),
             "ngay_thi": t["ngayThi"],
+            "ca_thi": int(t["caThi"]),
             "gio_bat_dau": _time(t["gioBd"]),
             "gio_ket_thuc": _time(t["gioKt"]),
         }
         for t in payload["slots"]
     ]
 
-    enrolled = {}
+    enrolled = {subject["ma_mon"]: [] for subject in subjects}
     for row in payload["enrollment"]:
-        enrolled.setdefault(row["maMon"], []).append(row["maSv"])
+        if row["maMon"] not in enrolled:
+            raise ValueError(f"Đăng ký học phần không tồn tại: {row['maMon']}")
+        enrolled[row["maMon"]].append(row["maSv"])
 
     params = payload.get("params", {})
     sessions, registrations, unscheduled, stats = schedule_cp_sat(
@@ -75,7 +78,6 @@ def main():
         workers=int(params.get("workers", 8)),
         random_scores=bool(payload.get("randomScores", True)),
     )
-
     json.dump(
         {
             "sessions": sessions,

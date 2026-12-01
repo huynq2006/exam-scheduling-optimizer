@@ -138,6 +138,7 @@ export interface SolveResult {
   registrations: SolveRegistration[];
   unscheduled: { maSv: string; maMon: string }[];
   stats: SolveStats;
+  slotSnapshot: Slot[];
   ranAt: string;
   params: SolverParams;
 }

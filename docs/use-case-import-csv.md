@@ -20,10 +20,9 @@ Phòng Đào tạo mỗi kỳ nhận một danh sách sinh viên **không đư�
 
 **Nguyên tắc thiết kế cốt lõi — cấm thi là ĐÁNH DẤU, không phải XOÁ.**
 
-Sinh viên bị cấm **vẫn nằm trong danh sách dự thi của ca**. Lý do nghiệp vụ: giám thị
-cần đủ danh sách để đối chiếu giấy tờ và thẻ sinh viên tại phòng thi. Nếu xoá khỏi ca,
-giám thị không biết người đó có đăng ký môn này hay không, và khi sinh viên nộp học phí
-xong thì phải xếp lại ca từ đầu.
+Sinh viên bị cấm **vẫn nằm trong danh sách dự thi của ca** để giữ nguyên dữ liệu đăng ký
+và lịch thi. Nếu xoá khỏi ca, hệ thống không còn phản ánh việc sinh viên đã đăng ký môn
+này, và khi sinh viên nộp học phí xong thì phải xếp lại ca từ đầu.
 
 Hệ quả kỹ thuật: trạng thái là **dữ liệu nghiệp vụ tách hẳn khỏi lịch thi**, nằm ở bảng
 riêng, không sửa `dang_ky_thi`.

@@ -10,7 +10,7 @@ import mysql from "mysql2/promise";
  * Ä‘á»c thá»§ cÃ´ng file Ä‘Ã³ khi biáº¿n mÃ´i trÆ°á»ng chÆ°a cÃ³.
  */
 
-type Role = "master" | "slave";
+export type DbRole = "master" | "slave";
 
 interface DbConfig {
   host: string;
@@ -18,6 +18,35 @@ interface DbConfig {
   user: string;
   password: string;
   database: string;
+}
+
+export async function masterTransaction<T>(
+  work: (connection: mysql.PoolConnection) => Promise<T>,
+): Promise<T> {
+  const connection = await getPool("master").getConnection();
+  let started = false;
+  try {
+    await connection.beginTransaction();
+    started = true;
+    const result = await work(connection);
+    await connection.commit();
+    started = false;
+    return result;
+  } catch (error) {
+    if (started) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        throw new AggregateError(
+          [error, rollbackError],
+          "Transaction failed and rollback also failed.",
+        );
+      }
+    }
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 let rootEnvLoaded = false;
@@ -78,7 +107,7 @@ function parseDbUrl(raw: string): DbConfig {
   return { host, port, user, password, database };
 }
 
-function configFor(role: Role): DbConfig {
+function configFor(role: DbRole): DbConfig {
   loadRootEnv();
   const key = role === "master" ? "DB_MASTER_URL" : "DB_SLAVE_URL";
   const raw = process.env[key];
@@ -91,7 +120,7 @@ function configFor(role: Role): DbConfig {
   return parseDbUrl(raw);
 }
 
-const pools = new Map<Role, mysql.Pool>();
+const pools = new Map<DbRole, mysql.Pool>();
 
 /**
  * Pool pháº£i sá»‘ng qua cÃ¡c láº§n hot reload.
@@ -103,17 +132,17 @@ const pools = new Map<Role, mysql.Pool>();
  * dÃ¹ng chung Ä‘Ãºng má»™t pool cho má»—i role.
  */
 const globalForPools = globalThis as unknown as {
-  __examSchedulerPools?: Map<Role, mysql.Pool>;
+  __examSchedulerPools?: Map<DbRole, mysql.Pool>;
 };
 
-function poolRegistry(): Map<Role, mysql.Pool> {
+function poolRegistry(): Map<DbRole, mysql.Pool> {
   if (!globalForPools.__examSchedulerPools) {
     globalForPools.__examSchedulerPools = pools;
   }
   return globalForPools.__examSchedulerPools;
 }
 
-export function getPool(role: Role = "slave"): mysql.Pool {
+export function getPool(role: DbRole = "slave"): mysql.Pool {
   const registry = poolRegistry();
   const existing = registry.get(role);
   if (existing) return existing;
@@ -137,7 +166,7 @@ export function getPool(role: Role = "slave"): mysql.Pool {
 export async function query<T = Record<string, unknown>>(
   sql: string,
   params: unknown[] = [],
-  role: Role = "slave",
+  role: DbRole = "slave",
 ): Promise<T[]> {
   const [rows] = await getPool(role).query(sql, params);
   return rows as T[];
