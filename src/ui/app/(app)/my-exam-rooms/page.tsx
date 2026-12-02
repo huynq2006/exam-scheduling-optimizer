@@ -84,7 +84,7 @@ export default function MyRoomsPage() {
   if (loading) {
     return (
       <>
-        <PageHeader eyebrow="Tra cứu" title="Phòng máy của tôi" desc="Đang tải danh sách phòng…" />
+        <PageHeader eyebrow="Tra cứu" title="Phòng thi của tôi" desc="Đang tải danh sách phòng…" />
         <Card>
           <p className="py-10 text-center text-[13px] text-ink-500">Đang tải…</p>
         </Card>
@@ -95,7 +95,7 @@ export default function MyRoomsPage() {
   if (error) {
     return (
       <>
-        <PageHeader eyebrow="Tra cứu" title="Phòng máy của tôi" desc="Không đọc được dữ liệu." />
+        <PageHeader eyebrow="Tra cứu" title="Phòng thi của tôi" desc="Không đọc được dữ liệu." />
         <Card>
           <div className="py-8 text-center">
             <p className="text-[13px] font-medium text-rose-700">Không kết nối được cơ sở dữ liệu</p>
@@ -114,7 +114,7 @@ export default function MyRoomsPage() {
       <>
         <PageHeader
           eyebrow="Tra cứu"
-          title="Phòng máy của tôi"
+          title="Phòng thi của tôi"
           desc={data ? `${data.student.hoTen} · Lớp ${data.student.lop}` : undefined}
         />
         <Card>
@@ -132,8 +132,8 @@ export default function MyRoomsPage() {
     <>
       <PageHeader
         eyebrow="Tra cứu"
-        title="Phòng máy của tôi"
-        desc="Bạn thi ở phòng nào, ở đâu, máy cài sẵn phần mềm gì và bạn ngồi máy số mấy."
+        title="Phòng thi của tôi"
+        desc="Xem vị trí phòng, số máy và phần mềm đã cài."
       />
 
       <div className="space-y-4">
@@ -206,7 +206,7 @@ export default function MyRoomsPage() {
       <Card className="mt-4">
         <CardHeader
           title="Trước khi vào thi"
-          desc="Có mặt trước giờ bắt đầu 15 phút. Ngồi đúng số máy. Nếu máy hỏng, báo bộ phận hỗ trợ; đừng tự đổi máy."
+          desc="Ngồi đúng số máy đã phân. Nếu máy gặp sự cố, báo giám thị."
         />
       </Card>
     </>

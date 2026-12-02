@@ -24,7 +24,7 @@ const PRESETS: {
     id: "gian_lich",
     title: "Giãn lịch cho sinh viên",
     desc: "Tránh để sinh viên thi nhiều ca trong cùng một ngày.",
-    effect: "Cần nhiều ngày thi hơn, đổi lại sinh viên đỡ mệt.",
+    effect: "Có thể cần thêm ngày thi để giãn các ca.",
     params: { alpha: 1, beta: 12, gamma: 1, skipPenalty: 1000, timeLimit: 30, seed: 42, workers: 8 },
   },
   {
@@ -56,8 +56,8 @@ export default function ParamsPage() {
     <>
       <PageHeader
         eyebrow="Cài đặt"
-        title="Cấu hình ưu tiên xếp lịch"
-        desc="Mức ưu tiên quyết định chọn cách xếp nào khi có nhiều cách cùng hợp lệ."
+        title="Cấu hình xếp lịch"
+        desc="Chọn cách xếp phù hợp với kỳ thi. Lưu trước khi chạy xếp lịch."
       />
 
       <div className="mb-4">
@@ -100,12 +100,12 @@ export default function ParamsPage() {
         <Card>
           <CardHeader
             title="Mức ưu tiên"
-            desc="Số càng lớn thì càng tránh. Để 0 là không quan tâm."
+            desc="Đặt số cao hơn để tăng mức ưu tiên. Đặt 0 để bỏ qua."
           />
           <div className="mt-4 space-y-4">
             <Field
               label="Hạn chế mở thêm phòng"
-              hint="Ảnh hưởng mạnh: nhân với số khung giờ. Cao thì dồn ca vào ít phòng."
+              hint="Tăng mức này nếu muốn dùng ít phòng hơn."
             >
               <input
                 type="number"
@@ -118,7 +118,7 @@ export default function ParamsPage() {
             </Field>
             <Field
               label="Hạn chế dồn nhiều ca trong một ngày"
-              hint="Cao thì lịch thi giãn ra cho sinh viên đỡ mệt."
+              hint="Tăng mức này để hạn chế một sinh viên thi nhiều ca trong ngày."
             >
               <input
                 type="number"
@@ -131,7 +131,7 @@ export default function ParamsPage() {
             </Field>
             <Field
               label="Hạn chế tách môn sang nhiều phòng"
-              hint="Cần cao hơn mức mở phòng thì mới thật sự có tác dụng. Nếu thấp hơn, tách phòng không bị phạt thêm."
+              hint="Tăng mức này nếu muốn hạn chế chia một học phần ra nhiều phòng."
             >
               <input
                 type="number"
@@ -144,7 +144,7 @@ export default function ParamsPage() {
             </Field>
             <Field
               label="Mức phạt khi phải bỏ học phần"
-              hint="Nhân với sĩ số, nên học phần đông bị phạt nặng hơn. Để rất cao để tránh bỏ môn."
+              hint="Tăng mức này để hạn chế lượt thi bị bỏ sót."
             >
               <input
                 type="number"
@@ -160,7 +160,7 @@ export default function ParamsPage() {
         <Card>
           <CardHeader
             title="Thời gian và hiệu năng"
-            desc="Chỉ ảnh hưởng thời gian chờ, không ảnh hưởng chất lượng lịch."
+            desc="Đặt thời gian tối đa cho một lần chạy."
           />
           <div className="mt-4 space-y-4">
             <Field label="Thời gian chờ tối đa (giây)" hint="Càng lâu càng có cơ hội tìm lịch gọn hơn.">
@@ -173,7 +173,7 @@ export default function ParamsPage() {
                 onChange={(e) => update("timeLimit", Number(e.target.value))}
               />
             </Field>
-            <Field label="Số luồng máy tính" hint="Để mặc định nếu không rõ.">
+            <Field label="Số luồng xử lý" hint="Có thể giữ giá trị mặc định.">
               <input
                 type="number"
                 min={1}
@@ -185,7 +185,7 @@ export default function ParamsPage() {
             </Field>
             <Field
               label="Mã lần chạy"
-              hint="Cùng mã và cùng dữ liệu thì ra cùng một lịch. Đổi mã để thử phương án khác."
+              hint="Đổi mã nếu muốn thử cách xếp khác với cùng dữ liệu."
             >
               <input
                 type="number"

@@ -434,9 +434,8 @@ export async function searchStudents(q: StudentQuery): Promise<StudentQueryRow[]
     where.push(
       `(sv.ma_sv LIKE ? OR sv.ho_ten LIKE ? OR sv.lop LIKE ?
         OR EXISTS (
-          SELECT 1 FROM dang_ky_thi d2
-            JOIN lich_thi l2 ON l2.ma_lich = d2.ma_lich
-            JOIN mon_thi m2  ON m2.ma_mon  = l2.ma_mon
+          SELECT 1 FROM dang_ky_mon d2
+            JOIN mon_thi m2 ON m2.ma_mon = d2.ma_mon
            WHERE d2.ma_sv = sv.ma_sv
              AND (m2.ma_mon LIKE ? OR m2.ten_mon LIKE ?)
         ))`,
@@ -453,9 +452,8 @@ export async function searchStudents(q: StudentQuery): Promise<StudentQueryRow[]
   if (q.maMon?.trim()) {
     where.push(
       `EXISTS (
-         SELECT 1 FROM dang_ky_thi d3
-           JOIN lich_thi l3 ON l3.ma_lich = d3.ma_lich
-          WHERE d3.ma_sv = sv.ma_sv AND l3.ma_mon = ?
+         SELECT 1 FROM dang_ky_mon d3
+          WHERE d3.ma_sv = sv.ma_sv AND d3.ma_mon = ?
        )`,
     );
     params.push(q.maMon.trim());
@@ -482,9 +480,8 @@ export async function searchStudents(q: StudentQuery): Promise<StudentQueryRow[]
     so_mon: number;
   }>(
     `SELECT sv.ma_sv, sv.ho_ten, sv.lop, sv.khoa, sv.email,
-            (SELECT COUNT(DISTINCT l.ma_mon)
-               FROM dang_ky_thi d
-               JOIN lich_thi l ON l.ma_lich = d.ma_lich
+            (SELECT COUNT(*)
+               FROM dang_ky_mon d
               WHERE d.ma_sv = sv.ma_sv) AS so_mon
        FROM sinh_vien sv
       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}

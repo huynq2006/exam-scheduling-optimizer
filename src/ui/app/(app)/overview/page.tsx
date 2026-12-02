@@ -24,7 +24,7 @@ export default function DashboardPage() {
   if (loading) {
     return (
       <>
-        <PageHeader eyebrow={`Xin chào, ${user.name}`} title="Xếp lịch thi học kỳ" desc="Đang tải dữ liệu…" />
+        <PageHeader eyebrow={`Xin chào, ${user.name}`} title="Tổng quan kỳ thi" desc="Đang tải dữ liệu…" />
         <Card>
           <p className="py-10 text-center text-[13px] text-ink-500">Đang tải dữ liệu…</p>
         </Card>
@@ -35,7 +35,7 @@ export default function DashboardPage() {
   if (error) {
     return (
       <>
-        <PageHeader eyebrow={`Xin chào, ${user.name}`} title="Xếp lịch thi học kỳ" desc="Không đọc được dữ liệu." />
+        <PageHeader eyebrow={`Xin chào, ${user.name}`} title="Tổng quan kỳ thi" desc="Không đọc được dữ liệu." />
         <Card>
           <div className="py-8 text-center">
             <p className="text-[13px] font-medium text-rose-700">Không kết nối được cơ sở dữ liệu</p>
@@ -67,10 +67,10 @@ export default function DashboardPage() {
     <>
       <PageHeader
         eyebrow={`Xin chào, ${user.name}`}
-        title="Xếp lịch thi học kỳ"
-        desc="Kiểm tra dữ liệu, xếp lịch thi, rồi xem và xuất lịch cho các khoa."
+        title="Tổng quan kỳ thi"
+        desc="Xem nhanh dữ liệu kỳ thi và mở các bước cần làm."
         action={
-          <Link href="/solve">
+          <Link href="/schedule-run">
             <Button variant="primary">
               <Play className="h-4 w-4" />
               Xếp lịch thi
@@ -124,14 +124,14 @@ export default function DashboardPage() {
         <Card>
           <CardHeader
             title="Lần xếp lịch gần nhất"
-            desc={result ? "Lần chạy gần nhất." : "Chưa xếp lịch trong phiên này."}
+            desc={result ? "Kết quả lần chạy trên trình duyệt này." : "Muốn xem lịch của kỳ thi, mở Lịch thi công bố."}
             action={
               result ? (
                 <Badge tone={statusOf(result.stats.status).tone}>
                   {statusOf(result.stats.status).text}
                 </Badge>
               ) : (
-                <Badge tone="muted">Chưa xếp lịch</Badge>
+                <Badge tone="muted">Chưa chạy trên trình duyệt này</Badge>
               )
             }
           />
@@ -211,13 +211,13 @@ export default function DashboardPage() {
               </ul>
 
               <div className="mt-4 flex gap-2 border-t border-ink-100 pt-4">
-                <Link href="/solution">
+                <Link href="/published-schedule">
                   <Button variant="secondary" size="sm">
                     Xem lịch thi
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </Button>
                 </Link>
-                <Link href="/solve">
+                <Link href="/schedule-run">
                   <Button variant="ghost" size="sm">
                     <Timer className="h-3.5 w-3.5" />
                     Xếp lại
@@ -228,7 +228,7 @@ export default function DashboardPage() {
           ) : (
             <div className="mt-6 rounded-lg border border-dashed border-ink-300 px-4 py-10 text-center">
               <p className="text-[13px] leading-relaxed text-ink-500">Chưa có lịch thi nào.</p>
-              <Link href="/solve">
+              <Link href="/schedule-run">
                 <Button variant="primary" size="sm" className="mt-3">
                   <Play className="h-3.5 w-3.5" />
                   Xếp lịch ngay
@@ -243,19 +243,24 @@ export default function DashboardPage() {
           <ol className="mt-4 space-y-3">
             {[
               {
-                href: "/inputs",
-                label: "1. Kiểm tra dữ liệu",
-                desc: "Học phần nào thi, phòng nào dùng được, ngày nào thi, sinh viên đăng ký môn gì.",
+                href: "/exam-data",
+                label: "1. Kiểm tra dữ liệu kỳ thi",
+                desc: "Xem học phần, phòng, ca thi và sĩ số.",
               },
               {
-                href: "/solve",
-                label: "2. Xếp lịch",
-                desc: "Chọn thời gian chờ rồi bấm xếp.",
+                href: "/exam-status-import",
+                label: "2. Cập nhật trạng thái dự thi",
+                desc: "Nhập CSV nếu có danh sách cấm thi hoặc chưa nộp học phí.",
               },
               {
-                href: "/solution",
-                label: "3. Đọc và dùng lịch",
-                desc: "Xem theo ngày, theo học phần; biết học phần nào chưa xếp được và vì sao.",
+                href: "/schedule-run",
+                label: "3. Xếp lịch thi",
+                desc: "Kiểm tra lại dữ liệu, rồi chạy xếp lịch.",
+              },
+              {
+                href: "/published-schedule",
+                label: "4. Xem lịch công bố",
+                desc: "Lọc theo ngày hoặc học phần, rồi mở danh sách từng ca.",
               },
             ].map((s) => (
               <li key={s.href}>

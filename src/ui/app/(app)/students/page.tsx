@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Search, Users, X } from "lucide-react";
 import { useDataset } from "@/lib/dataset";
 import { useAllStatuses, useStatusMutations } from "@/lib/exam-status";
-import { cn } from "@/lib/utils";
+import { cn, formatDateTime } from "@/lib/utils";
 import { rowToneClass } from "@/lib/labels";
 import type { ExamStatus } from "@/lib/types";
 import { StatusPill } from "@/components/status-ui";
@@ -58,7 +58,20 @@ interface StudentRow {
 }
 
 export default function QueryPage() {
-  const { subjects } = useDataset();
+  const { subjects, enrollment, loading: datasetLoading, error: datasetError } = useDataset();
+  const coursesByStudent = useMemo(() => {
+    const courses = new Map<string, string[]>();
+    for (const { maSv, maMon } of enrollment) {
+      const list = courses.get(maSv);
+      if (list) list.push(maMon);
+      else courses.set(maSv, [maMon]);
+    }
+    return courses;
+  }, [enrollment]);
+  const subjectNames = useMemo(
+    () => new Map(subjects.map(({ maMon, tenMon }) => [maMon, tenMon])),
+    [subjects],
+  );
   const { statuses, reload: reloadStatuses } = useAllStatuses();
   const { busy, error: mutateError, setStatus, clearStatus } = useStatusMutations(reloadStatuses);
 
@@ -66,7 +79,9 @@ export default function QueryPage() {
   const [keyword, setKeyword] = useState("");
   const [maMon, setMaMon] = useState("");
   const [lop, setLop] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const selectedStatuses = expanded ? statuses.filter(({ maSv }) => maSv === expanded) : [];
 
   const [rows, setRows] = useState<StudentRow[]>([]);
   const [classes, setClasses] = useState<string[]>([]);
@@ -149,9 +164,9 @@ export default function QueryPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Tra cứu"
-        title="Truy vấn sinh viên"
-        desc="Tra sinh viên theo mã, họ tên, lớp hoặc học phần."
+        eyebrow="Chuẩn bị kỳ thi"
+        title="Tra cứu sinh viên"
+        desc="Tìm theo mã, tên, lớp hoặc học phần. Bấm vào số môn để xem các môn đã đăng ký."
         action={
           <Button variant="secondary" onClick={exportCsv} disabled={!rows.length}>
             <Download className="h-4 w-4" />
@@ -161,7 +176,7 @@ export default function QueryPage() {
       />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Kết quả truy vấn" value={`${rows.length}`} hint={activeTab.label} />
+        <Stat label="Sinh viên tìm thấy" value={`${rows.length}`} hint={activeTab.label} />
         <Stat
           label="Cấm thi hẳn"
           value={`${counts.camThi}`}
@@ -287,7 +302,17 @@ export default function QueryPage() {
                     <td className="whitespace-nowrap font-medium text-ink-800">{r.hoTen}</td>
                     <td className="whitespace-nowrap text-[12.5px] text-ink-600">{r.lop}</td>
                     <td className="whitespace-nowrap text-[12.5px] text-ink-500">{r.khoa}</td>
-                    <td className="text-center tabular-nums text-[12.5px]">{r.soMonDangKy}</td>
+                    <td className="text-center tabular-nums text-[12.5px]">
+                      <button
+                        type="button"
+                        className="focus-ring rounded px-2 py-1 text-accent-700 underline"
+                        aria-label={`Xem chi tiết ${r.maSv}, ${r.soMonDangKy} môn đã đăng ký`}
+                        aria-expanded={expanded === r.maSv}
+                        onClick={() => setExpanded(expanded === r.maSv ? null : r.maSv)}
+                      >
+                        {r.soMonDangKy}
+                      </button>
+                    </td>
                     <td className="whitespace-nowrap">
                       <StatusPill trangThai={r.trangThai} />
                     </td>
@@ -297,7 +322,7 @@ export default function QueryPage() {
                       </span>
                       {r.monBiAnhHuong.length ? (
                         <span className="mt-0.5 block truncate text-[11px] text-ink-400">
-                          Cấm môn: {r.monBiAnhHuong.join(", ")}
+                          Môn bị đánh dấu: {r.monBiAnhHuong.join(", ")}
                         </span>
                       ) : null}
                     </td>
@@ -312,14 +337,51 @@ export default function QueryPage() {
                       </Button>
                     </td>
                   </tr>
+                  {expanded === r.maSv ? (
+                    <tr>
+                      <td colSpan={8} className="bg-ink-50/70">
+                        <p className="mb-1 font-medium text-ink-800">Môn đã đăng ký</p>
+                        {datasetLoading ? (
+                          <p>Đang tải danh sách môn…</p>
+                        ) : datasetError ? (
+                          <p>Không tải được danh sách môn. Hãy tải lại trang.</p>
+                        ) : coursesByStudent.get(r.maSv)?.length ? (
+                          <ul className="space-y-1">
+                            {coursesByStudent.get(r.maSv)?.map((maMon) => (
+                              <li key={maMon}>{maMon} · {subjectNames.get(maMon) ?? maMon}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p>Sinh viên chưa đăng ký môn nào.</p>
+                        )}
+                        {selectedStatuses.length ? (
+                          <>
+                            <p className="mb-1 mt-3 font-medium text-ink-800">Trạng thái dự thi</p>
+                            <ul className="space-y-1">
+                              {selectedStatuses.map((status) => (
+                                <li key={status.maMon ?? "all"} className="flex flex-wrap items-center gap-x-2">
+                                  <StatusPill trangThai={status.trangThai} />
+                                  <span>{status.maMon ?? "Tất cả học phần"}</span>
+                                  {status.lyDo ? <span>{status.lyDo}</span> : null}
+                                  <span className="text-ink-500">
+                                    {status.nguon === "IMPORT_CSV" ? "Nhập từ CSV" : "Nhập tay"} · {formatDateTime(status.capNhatLuc)}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ) : null}
                   {editing === r.maSv ? (
                     <tr>
                       <td colSpan={8} className="bg-ink-50/70">
                         <div className="flex flex-wrap items-end gap-2">
-                          <Field label="Trạng thái" className="w-52">
+                          <Field label="Trạng thái cho tất cả học phần" className="w-64">
                             <select
                               className={cn(selectClass, "text-[13px]")}
-                              defaultValue={r.trangThai ?? ""}
+                              defaultValue={statuses.find((status) => status.maSv === r.maSv && status.maMon === null)?.trangThai ?? ""}
                               disabled={busy}
                               onChange={(e) =>
                                 toggleStatus(r, (e.target.value || null) as ExamStatus | null)

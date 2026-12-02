@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -11,8 +12,6 @@ import {
   XCircle,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { useDataset } from "@/lib/dataset";
-import { useAllStatuses } from "@/lib/exam-status";
 import { cn, formatDateTime } from "@/lib/utils";
 import { rowToneClass } from "@/lib/labels";
 import type { ImportPreview } from "@/lib/types";
@@ -24,7 +23,6 @@ import {
   CardHeader,
   EmptyState,
   PageHeader,
-  Stat,
   Table,
 } from "@/components/ui";
 
@@ -54,8 +52,6 @@ SV20210003,INT101,CAM_THI,Đánh trượt môn
 
 export default function ImportPage() {
   const { user } = useApp();
-  const { subjects } = useDataset();
-  const { statuses, reload: reloadStatuses } = useAllStatuses();
 
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -98,7 +94,6 @@ export default function ImportPage() {
           setPreview(null);
           setFile(null);
           if (inputRef.current) inputRef.current.value = "";
-          reloadStatuses();
           loadHistory();
         }
       } catch (err) {
@@ -107,7 +102,7 @@ export default function ImportPage() {
         setBusy(null);
       }
     },
-    [user?.name, reloadStatuses, loadHistory],
+    [user?.name, loadHistory],
   );
 
   function onPick(f: File | null) {
@@ -138,14 +133,12 @@ export default function ImportPage() {
     URL.revokeObjectURL(url);
   }
 
-  const activeCount = statuses.length;
-
   return (
     <>
       <PageHeader
-        eyebrow="Chuẩn bị"
-        title="Danh sách cấm thi"
-        desc="Nạp danh sách sinh viên bị cấm thi từ file CSV."
+        eyebrow="Chuẩn bị kỳ thi"
+        title="Nhập trạng thái dự thi"
+        desc="Dùng file CSV để đánh dấu sinh viên cấm thi hoặc chưa nộp học phí. Hệ thống đối chiếu với danh sách sinh viên đã có."
         action={
           <Button variant="secondary" onClick={downloadTemplate}>
             <Download className="h-4 w-4" />
@@ -154,32 +147,10 @@ export default function ImportPage() {
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Stat
-          label="Sinh viên đang bị đánh dấu"
-          value={`${activeCount}`}
-          hint="Cấm toàn bộ và cấm theo môn"
-          tone={activeCount ? "warning" : "success"}
-        />
-        <Stat
-          label="Cấm thi hẳn"
-          value={`${statuses.filter((s) => s.trangThai === "CAM_THI").length}`}
-          hint="Kỷ luật, đánh trượt môn"
-          tone="danger"
-        />
-        <Stat
-          label="Chưa nộp học phí"
-          value={`${statuses.filter((s) => s.trangThai === "CHUA_NOP_HOC_PHI").length}`}
-          hint="Cấm thi tạm thời"
-          tone="warning"
-        />
-      </div>
-
-      {/* ---------------- Nạp file ---------------- */}
       <Card className="mt-4">
         <CardHeader
-          title="Nạp file CSV"
-          desc="Cần có cột ma_sv và trang_thai. Cột ma_mon và ly_do không bắt buộc."
+          title="Chọn file CSV"
+          desc="Cần mã sinh viên (ma_sv) và trạng thái (trang_thai). Để trống ma_mon nếu áp dụng cho tất cả học phần."
         />
 
         <div
@@ -276,7 +247,7 @@ export default function ImportPage() {
           <div className="p-5 pb-3">
             <CardHeader
               title={`Xem trước: ${preview.tenFile}`}
-              desc="Kiểm tra danh sách rồi mới bấm nạp."
+              desc="Chỉ các dòng hợp lệ được lưu khi bạn xác nhận."
               action={
                 <div className="flex items-center gap-2">
                   <Badge tone="success">{counts?.hopLe ?? 0} hợp lệ</Badge>
@@ -463,71 +434,9 @@ export default function ImportPage() {
         )}
       </Card>
 
-      {/* ---------------- Đang đánh dấu ---------------- */}
-      <Card className="mt-4" padded={false}>
-        <div className="p-5 pb-3">
-          <CardHeader
-            title="Sinh viên đang bị đánh dấu"
-            desc="Bỏ đánh dấu để sinh viên trở lại bình thường."
-            action={<Badge tone="neutral">{activeCount} dòng</Badge>}
-          />
-        </div>
-        {statuses.length ? (
-          <Table>
-            <thead>
-              <tr>
-                <th>Mã SV</th>
-                <th>Học phần</th>
-                <th>Trạng thái</th>
-                <th>Ghi chú</th>
-                <th>Nguồn</th>
-                <th>Cập nhật</th>
-              </tr>
-            </thead>
-            <tbody>
-              {statuses.slice(0, 100).map((s) => (
-                <tr key={`${s.maSv}-${s.maMon ?? "*"}`} className={rowToneClass(s.trangThai)}>
-                  <td className="whitespace-nowrap font-mono text-[12px] text-ink-600">{s.maSv}</td>
-                  <td className="whitespace-nowrap text-[12.5px]">
-                    {s.maMon ? (
-                      <span className="font-mono text-[11.5px]">{s.maMon}</span>
-                    ) : (
-                      <span className="text-ink-400">Toàn bộ</span>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap">
-                    <StatusPill trangThai={s.trangThai} short />
-                  </td>
-                  <td className="max-w-[240px] truncate text-[12px] text-ink-500" title={s.lyDo ?? ""}>
-                    {s.lyDo ?? "—"}
-                  </td>
-                  <td className="whitespace-nowrap text-[11.5px] text-ink-400">
-                    {s.nguon === "IMPORT_CSV" ? "Nạp CSV" : "Nhập tay"}
-                  </td>
-                  <td className="whitespace-nowrap text-[11.5px] text-ink-400">
-                    {formatDateTime(s.capNhatLuc)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        ) : (
-          <EmptyState
-            title="Chưa có sinh viên nào bị đánh dấu"
-            desc="Nạp file CSV ở trên để thêm vào danh sách."
-            icon={<CheckCircle2 className="h-6 w-6" />}
-          />
-        )}
-        {statuses.length > 100 ? (
-          <p className="border-t border-ink-100 px-5 py-2.5 text-[11.5px] text-ink-400">
-            Đang hiện 100/{statuses.length} dòng. Xem đầy đủ ở trang Truy vấn.
-          </p>
-        ) : null}
-      </Card>
-
-      <p className="mt-4 text-[11.5px] leading-relaxed text-ink-400">
-        Để trống cột <span className="font-mono">ma_mon</span> là cấm toàn bộ học phần; điền mã
-        môn thì chỉ cấm đúng môn đó. Danh mục hiện có {subjects.length} học phần.
+      <p className="mt-4 text-[13px] text-ink-600">
+        Xem hoặc sửa trạng thái tại{" "}
+        <Link href="/students" className="font-medium text-accent-700 underline">Tra cứu sinh viên</Link>.
       </p>
     </>
   );

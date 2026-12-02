@@ -303,11 +303,13 @@ export function Tabs<T extends string>({
   value,
   onChange,
   className,
+  panelId,
 }: {
   items: Array<{ id: T; label: string; count?: number }>;
   value: T;
   onChange: (id: T) => void;
   className?: string;
+  panelId?: string;
 }) {
   return (
     <div
@@ -316,13 +318,32 @@ export function Tabs<T extends string>({
         className,
       )}
       role="tablist"
+      onKeyDown={(event) => {
+        const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+        const index = tabs.findIndex((tab) => tab === event.target);
+        if (index < 0) return;
+        const next = {
+          ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+          ArrowRight: (index + 1) % tabs.length,
+          Home: 0,
+          End: tabs.length - 1,
+        }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        tabs[next].focus();
+        onChange(items[next].id);
+      }}
     >
       {items.map((t) => {
         const active = value === t.id;
         return (
           <button
             key={t.id}
+            type="button"
             role="tab"
+            id={panelId ? `${panelId}-tab-${t.id}` : undefined}
+            aria-controls={panelId && active ? panelId : undefined}
+            tabIndex={active ? 0 : -1}
             aria-selected={active}
             onClick={() => onChange(t.id)}
             className={cn(

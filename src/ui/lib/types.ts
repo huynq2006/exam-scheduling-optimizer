@@ -143,6 +143,12 @@ export interface SolveResult {
   params: SolverParams;
 }
 
+export interface PublishedSchedule {
+  maPa: number;
+  sessions: SolveSession[];
+  registrations: Pick<SolveRegistration, "maLich" | "maSv">[];
+}
+
 /* ------------------------------------------------------------------ */
 /* Trạng thái dự thi của sinh viên                                     */
 /*                                                                     */

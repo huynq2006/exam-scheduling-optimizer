@@ -1,9 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
   CheckCircle2,
   ChevronRight,
   Filter,
@@ -11,14 +10,13 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useApp } from "@/lib/store";
+import type { PublishedSchedule } from "@/lib/types";
 import { useDataset } from "@/lib/dataset";
 import { useAllStatuses } from "@/lib/exam-status";
-import { cn, formatDate, percent, weekdayOf, isCompatible } from "@/lib/utils";
-import { caWithTime, statusOf, unscheduledHint } from "@/lib/labels";
+import { cn, formatDate, percent, weekdayOf } from "@/lib/utils";
+import { caWithTime } from "@/lib/labels";
 import { effectiveStatus } from "@/lib/status-shared";
 import { RosterDrawer, type RosterTarget } from "@/components/roster-drawer";
-import { StatusPill } from "@/components/status-ui";
 import {
   Badge,
   Button,
@@ -34,8 +32,30 @@ import {
 } from "@/components/ui";
 
 export default function SolutionPage() {
-  const { result } = useApp();
-  const { subjects: SUBJECTS, rooms: ROOMS, slots: SLOTS, students: STUDENTS, loading, error, reload } = useDataset();
+  const [result, setResult] = useState<PublishedSchedule | null>(null);
+  const [scheduleLoading, setScheduleLoading] = useState(true);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [scheduleVersion, setScheduleVersion] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/schedule/published", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Không đọc được lịch thi đang công bố.");
+        return response.json() as Promise<PublishedSchedule | null>;
+      })
+      .then((published) => {
+        if (!controller.signal.aborted) setResult(published);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setScheduleError("Không đọc được lịch thi đang công bố.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setScheduleLoading(false);
+      });
+    return () => controller.abort();
+  }, [scheduleVersion]);
+  const { subjects: SUBJECTS, rooms: ROOMS, slots: SLOTS, loading, error, reload } = useDataset();
   const { statuses, reload: reloadStatuses } = useAllStatuses();
 
   const [day, setDay] = useState("all");
@@ -46,7 +66,6 @@ export default function SolutionPage() {
   const ROOM_BY_CODE = useMemo(() => new Map(ROOMS.map((r) => [r.maPhong, r])), [ROOMS]);
   const SLOT_BY_CODE = useMemo(() => new Map(SLOTS.map((s) => [s.maKhung, s])), [SLOTS]);
   const SUBJECT_BY_CODE = useMemo(() => new Map(SUBJECTS.map((s) => [s.maMon, s])), [SUBJECTS]);
-  const STUDENT_BY_CODE = useMemo(() => new Map(STUDENTS.map((s) => [s.maSv, s])), [STUDENTS]);
 
   /**
    * Mỗi ca thi được làm giàu thêm số sinh viên bị vướng trạng thái.
@@ -97,10 +116,10 @@ export default function SolutionPage() {
       );
   }, [result, day, mon, onlyProblem, statuses, ROOM_BY_CODE, SLOT_BY_CODE, SUBJECT_BY_CODE]);
 
-  if (loading) {
+  if (loading || scheduleLoading) {
     return (
       <>
-        <PageHeader eyebrow="Xếp lịch" title="Lịch thi đã xếp" desc="Đang tải dữ liệu…" />
+        <PageHeader eyebrow="Xếp lịch" title="Lịch thi công bố" desc="Đang tải dữ liệu…" />
         <Card>
           <p className="py-10 text-center text-[13px] text-ink-500">Đang tải dữ liệu…</p>
         </Card>
@@ -108,15 +127,22 @@ export default function SolutionPage() {
     );
   }
 
-  if (error) {
+  if (error || scheduleError) {
     return (
       <>
-        <PageHeader eyebrow="Xếp lịch" title="Lịch thi đã xếp" desc="Không đọc được dữ liệu." />
+        <PageHeader eyebrow="Xếp lịch" title="Lịch thi công bố" desc="Không đọc được dữ liệu." />
         <Card>
           <div className="py-8 text-center">
             <p className="text-[13px] font-medium text-rose-700">Không kết nối được cơ sở dữ liệu</p>
-            <p className="mx-auto mt-2 max-w-lg text-[12.5px] leading-relaxed text-ink-500">{error}</p>
-            <Button variant="secondary" size="sm" className="mt-4" onClick={reload}>
+            <p className="mx-auto mt-2 max-w-lg text-[12.5px] leading-relaxed text-ink-500">{scheduleError ?? error}</p>
+            <Button variant="secondary" size="sm" className="mt-4" onClick={() => {
+              if (error) reload();
+              if (scheduleError) {
+                setScheduleError(null);
+                setScheduleLoading(true);
+                setScheduleVersion((version) => version + 1);
+              }
+            }}>
               Thử lại
             </Button>
           </div>
@@ -130,61 +156,20 @@ export default function SolutionPage() {
       <>
         <PageHeader
           eyebrow="Xếp lịch"
-          title="Lịch thi đã xếp"
-          desc="Trang này hiện lịch sau khi xếp xong."
+          title="Lịch thi công bố"
+          desc="Lịch sẽ hiện ở đây sau khi công bố."
         />
         <Card>
           <EmptyState
-            title="Chưa có lịch thi nào"
-            desc="Bấm xếp lịch trước, lịch thi sẽ hiện ở đây."            icon={<Play className="h-6 w-6" />}
+            title="Chưa công bố lịch thi"
+            icon={<Play className="h-6 w-6" />}
           />
           <div className="flex justify-center pb-6">
-            <Link href="/solve">
+            <Link href="/schedule-run">
               <Button variant="primary">
                 <Play className="h-4 w-4" />
                 Xếp lịch thi
               </Button>
-            </Link>
-          </div>
-        </Card>
-      </>
-    );
-  }
-
-  const slotSnapshotIsCurrent =
-    Array.isArray(result.slotSnapshot) &&
-    result.slotSnapshot.length === SLOTS.length &&
-    result.slotSnapshot.every((snapshot) => {
-      const current = SLOT_BY_CODE.get(snapshot.maKhung);
-      return (
-        current !== undefined &&
-        current.ngayThi === snapshot.ngayThi &&
-        current.caThi === snapshot.caThi &&
-        current.gioBd === snapshot.gioBd &&
-        current.gioKt === snapshot.gioKt
-      );
-    });
-
-  if (!slotSnapshotIsCurrent) {
-    return (
-      <>
-        <PageHeader
-          eyebrow="Xếp lịch"
-          title="Lịch thi đã xếp"
-          desc="Khung giờ thi đã thay đổi kể từ lần xếp lịch này."
-        />
-        <Card>
-          <div className="py-8 text-center">
-            <AlertTriangle className="mx-auto h-6 w-6 text-amber-600" />
-            <p className="mt-3 text-[13px] font-medium text-ink-800">
-              Không thể hiển thị kết quả cũ với khung giờ hiện tại
-            </p>
-            <p className="mx-auto mt-2 max-w-lg text-[12.5px] leading-relaxed text-ink-500">
-              Mã khung giờ có thể đã được gán sang ngày hoặc ca khác trong cơ sở dữ liệu.
-              Hãy xếp lại lịch để tránh hiển thị sai ngày thi.
-            </p>
-            <Link href="/solve" className="mt-4 inline-flex">
-              <Button variant="primary">Xếp lại lịch</Button>
             </Link>
           </div>
         </Card>
@@ -228,26 +213,24 @@ export default function SolutionPage() {
     return { day: d, sessions: daySessions.length, seats, cap, load: percent(seats, cap) };
   });
 
-  const unscheduledSubjects = Array.from(new Set(result.unscheduled.map((u) => u.maMon)));
-
   return (
     <>
       <PageHeader
         eyebrow="Xếp lịch"
-        title="Lịch thi đã xếp"
-        desc="Bấm vào một ca thi để xem danh sách sinh viên."
+        title="Lịch thi công bố"
+        desc={`Phương án #${result.maPa} đang công bố. Mở một ca để xem danh sách dự thi.`}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat
           label="Ca thi"
           value={`${result.sessions.length}`}
-          hint={`Trong ${days.length} ngày · ${result.stats.roomsOpened} phòng được dùng`}
+          hint={`Trong ${days.length} ngày · ${new Set(result.sessions.map((session) => session.maPhong)).size} phòng được dùng`}
         />
         <Stat
-          label="Sinh viên đã có chỗ thi"
+          label="Lượt thi đã xếp"
           value={`${totalSeats}`}
-          hint={`${result.registrations.length} lượt đăng ký môn`}
+          hint={`${new Set(result.registrations.map(({ maSv }) => maSv)).size} sinh viên`}
           tone="success"
         />
         <Stat
@@ -441,7 +424,7 @@ export default function SolutionPage() {
       <Card className="mt-4">
         <CardHeader
           title="Mức sử dụng phòng theo từng ngày"
-          desc="Ngày nào dùng nhiều chỗ ngồi thì hôm đó áp lực phòng máy cao hơn."
+          desc="So sánh số chỗ đã xếp với sức chứa theo ngày."
         />
         <div className="mt-4 space-y-3">
           {perDay.map((d) => (
@@ -460,79 +443,8 @@ export default function SolutionPage() {
         </div>
       </Card>
 
-      {unscheduledSubjects.length ? (
-        <Card className="mt-4" padded={false}>
-          <div className="p-5 pb-3">
-            <CardHeader
-              title="Học phần chưa xếp được"
-              desc="Những học phần này không có ca thi trong lịch. Cần xử lý trước khi thông báo cho sinh viên."
-              action={<Badge tone="warning">{unscheduledSubjects.length} học phần</Badge>}
-            />
-          </div>
-          <Table>
-            <thead>
-              <tr>
-                <th>Học phần</th>
-                <th className="text-center">Sĩ số</th>
-                <th>Nguyên nhân có thể &amp; cách xử lý</th>
-              </tr>
-            </thead>
-            <tbody>
-              {unscheduledSubjects.map((m) => {
-                const subject = SUBJECT_BY_CODE.get(m);
-                const list = result.unscheduled.filter((u) => u.maMon === m);
-                const eligibleRooms = ROOMS.filter(
-                  (r) =>
-                    r.tinhTrang === "Working" &&
-                    isCompatible(subject?.phanMem ?? [], r.phanMem),
-                );
-                const seats = eligibleRooms.reduce((a, r) => a + r.sucChua, 0);
-                return (
-                  <tr key={m}>
-                    <td className="whitespace-nowrap align-top">
-                      <span className="font-medium text-ink-800">{subject?.tenMon ?? m}</span>
-                      <span className="ml-1.5 font-mono text-[11.5px] text-ink-400">{m}</span>
-                    </td>
-                    <td className="text-center align-top tabular-nums">{list.length}</td>
-                    <td className="text-[12.5px] leading-relaxed text-ink-600">
-                      <div className="flex items-start gap-2">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                        <span>
-                          {unscheduledHint({
-                            siSo: list.length,
-                            soPhongDuPhanMem: eligibleRooms.length,
-                            tongChoDuPhanMem: seats,
-                            coPhongNaoDuPhanMem: eligibleRooms.length > 0,
-                          })}
-                        </span>
-                      </div>
-                      {list.length ? (
-                        <p className="mt-1.5 text-[11.5px] text-ink-400">
-                          Sinh viên bị ảnh hưởng: {list.slice(0, 5).map((u) => u.maSv).join(", ")}
-                          {list.length > 5 ? ` và ${list.length - 5} em khác` : ""}
-                        </p>
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </Table>
-        </Card>
-      ) : (
-        <Card className="mt-4">
-          <div className="flex items-center gap-2.5 text-[12.5px] text-emerald-700">
-            <CheckCircle2 className="h-4 w-4" />
-            Không học phần nào bị bỏ: cả {SUBJECTS.length} học phần đều đã có ca thi.
-          </div>
-        </Card>
-      )}
-
       <RosterDrawer
         target={open}
-        seats={open ? result.registrations.filter((r) => r.maLich === open.maLich) : undefined}
-        students={STUDENT_BY_CODE}
-        statuses={statuses}
         onStatusChanged={reloadStatuses}
         onClose={() => setOpen(null)}
       />

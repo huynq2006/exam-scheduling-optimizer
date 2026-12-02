@@ -16,7 +16,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!hydrated || !user) return;
-    router.replace(user.role === "sinhvien" ? "/my-exams" : "/dashboard");
+    router.replace(user.role === "sinhvien" ? "/my-exams" : "/overview");
   }, [hydrated, user, router]);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {

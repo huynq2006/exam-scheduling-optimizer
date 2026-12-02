@@ -82,7 +82,7 @@ export default function MyExamsPage() {
         <Card>
           <EmptyState
             title="Chưa có lịch thi nào được công bố"
-            desc="Bạn chưa đăng ký môn thi nào, hoặc Phòng Đào tạo chưa công bố lịch học kỳ này."
+            desc="Nếu đã đăng ký môn, bạn có thể kiểm tra lại sau khi Phòng Đào tạo công bố lịch."
             icon={<CalendarX2 className="h-6 w-6" />}
           />
         </Card>
@@ -183,7 +183,6 @@ export default function MyExamsPage() {
         <div className="p-5 pb-3">
           <CardHeader
             title="Toàn bộ lịch thi"
-            desc="Mỗi dòng là một ca thi của bạn."
             action={<Badge tone="neutral">{exams.length} ca</Badge>}
           />
         </div>

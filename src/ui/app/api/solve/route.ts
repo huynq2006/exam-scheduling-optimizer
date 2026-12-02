@@ -127,6 +127,12 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   }
+  if (!dataset.enrollment.length) {
+    return NextResponse.json(
+      { error: "Chưa có lượt đăng ký môn để xếp lịch." },
+      { status: 409 },
+    );
+  }
   const payload = JSON.stringify({
     subjects: dataset.subjects,
     rooms: dataset.rooms,

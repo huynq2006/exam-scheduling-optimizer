@@ -30,18 +30,18 @@ interface NavItem {
 }
 
 const GIAOVU_NAV: NavItem[] = [
-  { href: "/dashboard", label: "Tổng quan", icon: LayoutDashboard, group: "Bắt đầu" },
-  { href: "/inputs", label: "Dữ liệu xếp lịch", icon: Database, group: "Chuẩn bị" },
-  { href: "/import", label: "Danh sách cấm thi", icon: FileUp, group: "Chuẩn bị" },
-  { href: "/solve", label: "Xếp lịch thi", icon: Play, group: "Xếp lịch" },
-  { href: "/solution", label: "Lịch thi đã xếp", icon: Table2, group: "Xếp lịch" },
-  { href: "/query", label: "Truy vấn sinh viên", icon: Search, group: "Tra cứu" },
-  { href: "/params", label: "Cấu hình ưu tiên", icon: SlidersHorizontal, group: "Cài đặt" },
+  { href: "/overview", label: "Tổng quan", icon: LayoutDashboard, group: "Kỳ thi" },
+  { href: "/exam-data", label: "Dữ liệu kỳ thi", icon: Database, group: "Chuẩn bị kỳ thi" },
+  { href: "/exam-status-import", label: "Nhập trạng thái dự thi", icon: FileUp, group: "Chuẩn bị kỳ thi" },
+  { href: "/students", label: "Tra cứu sinh viên", icon: Search, group: "Chuẩn bị kỳ thi" },
+  { href: "/schedule-settings", label: "Cấu hình xếp lịch", icon: SlidersHorizontal, group: "Xếp và công bố lịch" },
+  { href: "/schedule-run", label: "Xếp lịch thi", icon: Play, group: "Xếp và công bố lịch" },
+  { href: "/published-schedule", label: "Lịch thi công bố", icon: Table2, group: "Xếp và công bố lịch" },
 ];
 
 const SINHVIEN_NAV: NavItem[] = [
-  { href: "/my-exams", label: "Lịch thi của tôi", icon: Table2, group: "Tra cứu" },
-  { href: "/my-rooms", label: "Phòng máy của tôi", icon: MonitorCog, group: "Tra cứu" },
+  { href: "/my-exams", label: "Lịch thi của tôi", icon: Table2, group: "Lịch thi" },
+  { href: "/my-exam-rooms", label: "Phòng thi của tôi", icon: MonitorCog, group: "Lịch thi" },
 ];
 
 const NAV_BY_ROLE: Record<Role, NavItem[]> = {
@@ -51,7 +51,7 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
 
 /** Trang mặc định của từng vai trò. */
 const HOME_BY_ROLE: Record<Role, string> = {
-  giaovu: "/dashboard",
+  giaovu: "/overview",
   sinhvien: "/my-exams",
 };
 
@@ -139,12 +139,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 .map((item) => {
                   const active =
                     pathname === item.href ||
-                    (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
+                    (item.href !== "/overview" && pathname.startsWith(`${item.href}/`));
                   const Icon = item.icon;
                   return (
                     <li key={item.href}>
                       <Link
                         href={item.href}
+                        aria-current={active ? "page" : undefined}
                         className={cn(
                           "focus-ring group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
                           active
@@ -157,11 +158,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           strokeWidth={1.9}
                         />
                         <span className="truncate">{item.label}</span>
-                        {item.href === "/solution" && result ? (
-                          <span className="ml-auto rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700">
-                            {result.sessions.length}
-                          </span>
-                        ) : null}
                       </Link>
                     </li>
                   );
@@ -197,7 +193,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const currentLabel =
     items.find(
-      (i) => pathname === i.href || (i.href !== "/dashboard" && pathname.startsWith(`${i.href}/`)),
+      (i) => pathname === i.href || (i.href !== "/overview" && pathname.startsWith(`${i.href}/`)),
     )?.label ?? items[0]?.label ?? "";
 
   return (
@@ -236,9 +232,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Badge tone={statusOf(result.stats.status).tone}>
                 {statusOf(result.stats.status).text}
               </Badge>
-            ) : (
-              <Badge tone="muted">Chưa xếp lịch</Badge>
-            )}
+            ) : null}
           </div>
         </header>
 

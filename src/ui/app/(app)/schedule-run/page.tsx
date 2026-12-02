@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -10,7 +10,6 @@ import {
   GraduationCap,
   Loader2,
   Play,
-  RotateCcw,
   Users,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
@@ -22,37 +21,34 @@ import {
   Button,
   Card,
   CardHeader,
-  Field,
   PageHeader,
   Stat,
-  inputClass,
 } from "@/components/ui";
 
 export default function SolvePage() {
-  const { params, saveParams, runSolver, result, clearResult } = useApp();
+  const { params, runSolver, result, clearResult } = useApp();
   const { subjects: SUBJECTS, rooms: ROOMS, slots: SLOTS, enrollment: ENROLLMENT, loading, error: dataError, reload } = useDataset();
-  const [draft, setDraft] = useState(params);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  useEffect(() => {
-    setDraft(params);
-  }, [params]);
-
   const working = ROOMS.filter((r) => r.tinhTrang === "Working");
   const examDays = new Set(SLOTS.map((s) => s.ngayThi)).size;
 
-  function update<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) {
-    setDraft((prev) => ({ ...prev, [key]: value }));
-  }
+  const missing = [
+    !SUBJECTS.length && "học phần",
+    !working.length && "phòng đang hoạt động",
+    !SLOTS.length && "khung giờ thi",
+    !ENROLLMENT.length && "lượt đăng ký môn",
+  ].filter(Boolean);
 
   async function solve() {
+    if (running || missing.length) return;
+    if (!window.confirm("Nếu xếp thành công, lịch mới sẽ được công bố và thay lịch hiện tại. Bạn muốn tiếp tục?")) return;
     setRunning(true);
     setError(null);
     setSuccess(null);
-    saveParams(draft);
-    const outcome = await runSolver(draft);
+    const outcome = await runSolver(params);
     if (!outcome.ok) setError(outcome.message);
     else setSuccess(outcome.message);
     setRunning(false);
@@ -63,7 +59,7 @@ export default function SolvePage() {
   if (loading) {
     return (
       <>
-        <PageHeader eyebrow="Xếp lịch" title="Xếp lịch thi cho kỳ này" desc="Đang tải dữ liệu…" />
+        <PageHeader eyebrow="Xếp lịch" title="Xếp lịch thi" desc="Đang tải dữ liệu…" />
         <Card>
           <p className="py-10 text-center text-[13px] text-ink-500">Đang tải dữ liệu…</p>
         </Card>
@@ -74,7 +70,7 @@ export default function SolvePage() {
   if (dataError) {
     return (
       <>
-        <PageHeader eyebrow="Xếp lịch" title="Xếp lịch thi cho kỳ này" desc="Không đọc được dữ liệu." />
+        <PageHeader eyebrow="Xếp lịch" title="Xếp lịch thi" desc="Không đọc được dữ liệu." />
         <Card>
           <div className="py-8 text-center">
             <p className="text-[13px] font-medium text-rose-700">Không kết nối được cơ sở dữ liệu</p>
@@ -92,130 +88,41 @@ export default function SolvePage() {
     <>
       <PageHeader
         eyebrow="Xếp lịch"
-        title="Xếp lịch thi cho kỳ này"
-        desc="Sắp học phần vào các ngày thi và phòng máy."
+        title="Xếp lịch thi"
+        desc="Kiểm tra dữ liệu bên dưới trước khi chạy."
       />
 
       <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
         <Card>
           <CardHeader
-            title="Chọn cách xếp"
-            desc="Thường chỉ cần bấm nút xếp lịch."
+            title="Chạy xếp lịch"
+            desc="Khi xếp thành công, hệ thống sẽ lưu và công bố phương án mới."
           />
 
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <Field
-              label="Thời gian chờ tối đa"
-              hint="Đơn vị: giây. Càng lâu càng có cơ hội tìm lịch gọn hơn."
-            >
-              <input
-                type="number"
-                min={1}
-                max={600}
-                className={inputClass}
-                value={draft.timeLimit}
-                onChange={(e) => update("timeLimit", Number(e.target.value))}
-              />
-            </Field>
-            <Field label="Số luồng máy tính" hint="Để mặc định nếu không rõ. Máy nhiều nhân thì tăng được.">
-              <input
-                type="number"
-                min={1}
-                max={32}
-                className={inputClass}
-                value={draft.workers}
-                onChange={(e) => update("workers", Number(e.target.value))}
-              />
-            </Field>
-          </div>
+          <p className="mt-4 text-[13px] text-ink-600">
+            Thời gian chạy tối đa: {params.timeLimit} giây.{" "}
+            <Link href="/schedule-settings" className="font-medium text-accent-700 underline">
+              Đổi cấu hình xếp lịch
+            </Link>
+          </p>
 
-          <details className="mt-4 rounded-lg border border-ink-200 px-3.5 py-3">
-            <summary className="cursor-pointer text-[12.5px] font-medium text-ink-700">
-              Tuỳ chọn nâng cao (dành cho quản trị)
-            </summary>
-            <p className="mt-2 text-[11.5px] leading-relaxed text-ink-500">
-              Bốn mức ưu tiên dưới đây quyết định hệ thống thích phương án nào hơn khi có nhiều cách
-              xếp cùng hợp lệ. Số càng lớn thì càng tránh.
+          {missing.length ? (
+            <p id="missing-schedule-inputs" role="status" className="mt-4 text-[13px] text-amber-700">
+              Chưa thể xếp lịch vì thiếu {missing.join(", ")}.{" "}
+              <Link href="/exam-data" className="underline">Mở Dữ liệu kỳ thi</Link>
             </p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <Field label="Hạn chế mở thêm phòng" hint="Cao thì dồn ca vào ít phòng, tiết kiệm điện và nhân sự.">
-                <input
-                  type="number"
-                  step={0.5}
-                  min={0}
-                  className={inputClass}
-                  value={draft.alpha}
-                  onChange={(e) => update("alpha", Number(e.target.value))}
-                />
-              </Field>
-              <Field label="Hạn chế dồn nhiều ca một ngày" hint="Cao thì lịch thi giãn ra cho sinh viên đỡ mệt.">
-                <input
-                  type="number"
-                  step={0.5}
-                  min={0}
-                  className={inputClass}
-                  value={draft.beta}
-                  onChange={(e) => update("beta", Number(e.target.value))}
-                />
-              </Field>
-              <Field
-                label="Hạn chế tách môn sang nhiều phòng"
-                hint="Cao thì mỗi môn gọn trong một phòng, nhưng dễ thiếu chỗ."
-              >
-                <input
-                  type="number"
-                  step={0.5}
-                  min={0}
-                  className={inputClass}
-                  value={draft.gamma}
-                  onChange={(e) => update("gamma", Number(e.target.value))}
-                />
-              </Field>
-              <Field
-                label="Mức phạt khi phải bỏ học phần"
-                hint="Để rất cao để chỉ bỏ khi không còn cách nào."
-              >
-                <input
-                  type="number"
-                  min={0}
-                  className={inputClass}
-                  value={draft.skipPenalty}
-                  onChange={(e) => update("skipPenalty", Number(e.target.value))}
-                />
-              </Field>
-            </div>
-
-            <Field
-              label="Mã lần chạy"
-              className="mt-3"
-              hint="Cùng mã và cùng dữ liệu thì cho ra cùng một lịch. Đổi mã để thử phương án khác."
-            >
-              <input
-                type="number"
-                className={inputClass}
-                value={draft.seed}
-                onChange={(e) => update("seed", Number(e.target.value))}
-              />
-            </Field>
-          </details>
-
+          ) : null}
           <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-ink-100 pt-4">
-            <Button variant="primary" onClick={solve} disabled={running}>
+            <Button variant="primary" onClick={solve} disabled={running || missing.length > 0} aria-describedby={missing.length ? "missing-schedule-inputs" : undefined}>
               {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
               {running ? "Đang xếp lịch…" : "Xếp lịch thi"}
             </Button>
-            <Button variant="ghost" onClick={() => setDraft(params)} disabled={running}>
-              <RotateCcw className="h-3.5 w-3.5" />
-              Khôi phục mặc định
-            </Button>
-            {result ? (
-              <Link href="/solution" className="ml-auto">
+            <Link href="/published-schedule" className="ml-auto">
                 <Button variant="secondary" size="sm">
-                  Xem lịch đã xếp
+                  Xem lịch công bố
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               </Link>
-            ) : null}
           </div>
 
           {error ? (
