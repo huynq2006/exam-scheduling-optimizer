@@ -26,48 +26,6 @@ function detectDelimiter(headerLine: string): string {
   return counts[0][1] > 0 ? counts[0][0] : ",";
 }
 
-/**
- * Tách một dòng thành các ô, tôn trọng ngoặc kép.
- * "" bên trong ô đã bọc nghĩa là một dấu ngoặc kép thật.
- */
-function splitLine(line: string, delimiter: string): string[] {
-  const out: string[] = [];
-  let cell = "";
-  let quoted = false;
-
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-
-    if (quoted) {
-      if (ch === '"') {
-        if (line[i + 1] === '"') {
-          cell += '"';
-          i += 1;
-        } else {
-          quoted = false;
-        }
-      } else {
-        cell += ch;
-      }
-      continue;
-    }
-
-    if (ch === '"') {
-      quoted = true;
-      continue;
-    }
-    if (ch === delimiter) {
-      out.push(cell);
-      cell = "";
-      continue;
-    }
-    cell += ch;
-  }
-
-  out.push(cell);
-  return out.map((c) => c.trim());
-}
-
 /* ------------------------------------------------------------------ */
 /* Chuẩn hoá tiêu đề và giá trị                                        */
 /* ------------------------------------------------------------------ */
@@ -141,37 +99,90 @@ export interface ParsedCsv {
   /** Dòng dữ liệu thô, kèm số dòng thật trong file (để báo lỗi đúng chỗ). */
   rows: Array<{ line: number; cells: string[] }>;
   delimiter: string;
+  errors: Array<{ line: number; message: string }>;
 }
 
 /**
- * Tách file thành tiêu đề + các dòng. Dòng trống bị bỏ qua nhưng vẫn giữ
- * số dòng gốc, vì "lỗi ở dòng 47" phải là dòng 47 trong Excel của người dùng.
+ * Tách file thành tiêu đề + các dòng, giữ nguyên ô có xuống dòng bên trong
+ * ngoặc kép. Dòng trống bị bỏ qua nhưng vẫn giữ số dòng gốc.
  */
 export function parseCsv(text: string): ParsedCsv {
   // Excel trên Windows hay ghi BOM; không cắt thì tiêu đề đầu tiên thành "\ufeffma_sv".
   const clean = text.replace(/^\uFEFF/, "");
-  const lines = clean.split(/\r\n|\n|\r/);
+  const firstNonEmptyLine = clean.split(/\r\n|\n|\r/).find((line) => line.trim());
+  if (!firstNonEmptyLine) return { headers: [], rows: [], delimiter: ",", errors: [] };
 
-  let headerIndex = -1;
-  for (let i = 0; i < lines.length; i += 1) {
-    if (lines[i].trim()) {
-      headerIndex = i;
-      break;
+  const delimiter = detectDelimiter(firstNonEmptyLine);
+  const records: Array<{ line: number; cells: string[] }> = [];
+  const errors: ParsedCsv["errors"] = [];
+  let cells: string[] = [];
+  let cell = "";
+  let inQuotes = false;
+  let recordHasContent = false;
+  let line = 1;
+  let rowStartLine = 1;
+
+  const finishRecord = () => {
+    if (recordHasContent) {
+      records.push({ line: rowStartLine, cells: [...cells, cell].map((value) => value.trim()) });
+    }
+    cells = [];
+    cell = "";
+    recordHasContent = false;
+  };
+
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i];
+
+    if (inQuotes) {
+      if (ch === '"') {
+        if (clean[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else if (ch === "\r" || ch === "\n") {
+        cell += "\n";
+        if (ch === "\r" && clean[i + 1] === "\n") i += 1;
+        line += 1;
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"' && cell.length === 0) {
+      inQuotes = true;
+      recordHasContent = true;
+    } else if (ch === delimiter) {
+      cells.push(cell.trim());
+      cell = "";
+      recordHasContent = true;
+    } else if (ch === "\r" || ch === "\n") {
+      finishRecord();
+      if (ch === "\r" && clean[i + 1] === "\n") i += 1;
+      line += 1;
+      rowStartLine = line;
+    } else {
+      cell += ch;
+      if (!/\s/.test(ch)) recordHasContent = true;
     }
   }
-  if (headerIndex < 0) return { headers: [], rows: [], delimiter: "," };
 
-  const delimiter = detectDelimiter(lines[headerIndex]);
-  const headers = splitLine(lines[headerIndex], delimiter).map(normalizeKey);
-
-  const rows: ParsedCsv["rows"] = [];
-  for (let i = headerIndex + 1; i < lines.length; i += 1) {
-    const raw = lines[i];
-    if (!raw.trim()) continue;
-    rows.push({ line: i + 1, cells: splitLine(raw, delimiter) });
+  if (inQuotes) {
+    errors.push({ line: rowStartLine, message: "Ngoặc kép chưa được đóng." });
+  } else {
+    finishRecord();
   }
 
-  return { headers, rows, delimiter };
+  const [header, ...rows] = records;
+  return {
+    headers: (header?.cells ?? []).map(normalizeKey),
+    rows,
+    delimiter,
+    errors,
+  };
 }
 
 /* ------------------------------------------------------------------ */
