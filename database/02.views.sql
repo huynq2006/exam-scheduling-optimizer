@@ -1,8 +1,8 @@
 -- =====================================================================
 -- 02_views_triggers.sql  (chạy SAU 01_schema.sql, chỉ trên MASTER)
---   1) v_vi_pham          : "Kiểm tra hợp lệ và xung đột" (use case được <<include>>)
---   2) v_lich_thi_cong_bo : "Sinh viên chỉ xem lịch đã công bố"
---   3) Trigger khóa       : chỉ phương án ở trạng thái NHAP mới được sửa
+--   1) v_vi_pham                    : "Kiểm tra hợp lệ và xung đột" (use case được <<include>>)
+--   2) v_lich_thi_cong_bo           : "Sinh viên chỉ xem lịch đã công bố"
+--   3) Trigger khóa                 : chỉ phương án ở trạng thái NHAP mới được sửa
 --
 -- Lưu ý replication: dùng binlog_format=ROW (mặc định MySQL 8) để slave chỉ áp dụng
 -- các dòng đã đổi, không chạy lại trigger. Nếu binlog đang bật và tài khoản không có SUPER,
@@ -44,7 +44,7 @@ SELECT lt.ma_pa, dk.ma_lich, 'SO_MAY_NGOAI_PHONG', CONCAT(dk.ma_sv, ' may ', dk.
   JOIN phong_may pm ON pm.ma_phong = lt.ma_phong
  WHERE dk.so_may > pm.suc_chua;
 
--- ---------- 2. Lịch đã công bố (sinh viên / giám thị chỉ đọc view này) ----------
+-- ---------- 2. Lịch đã công bố (sinh viên chỉ đọc view này) ----------
 CREATE OR REPLACE VIEW v_lich_thi_cong_bo AS
 SELECT lt.ma_lich, lt.ma_pa, lt.ma_mon, lt.ma_phong, lt.ma_khung
   FROM lich_thi lt
