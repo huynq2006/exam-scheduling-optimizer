@@ -160,7 +160,7 @@ def generated_students(n):
             "so_dien_thoai": random.choice(PHONE_PREFIXES) + fake.numerify("#######"),
             "lop": class_name,
             "khoa": department,
-            "khoa_hoc": year
+            "khoa_hoc": year,
         }
         students.append(data)
 
@@ -195,7 +195,6 @@ def generated_rooms(n):
         rooms.append(data)
 
     return rooms
-
 
 def generated_room_software(rooms):
     """
@@ -314,11 +313,14 @@ def generated_exam_schedule(students, subjects, rooms, room_software, subject_so
     for x in registrations:
         busy_students.setdefault(x["ma_sv"], set()).add(slot_of[x["ma_lich"]])
     unscheduled = []
+    # (student, subject) pairs already seated (e.g. by CP-SAT parts): never seat them twice
+    mon_of = {x["ma_lich"]: x["ma_mon"] for x in sessions}
+    seated = {(x["ma_sv"], mon_of[x["ma_lich"]]) for x in registrations}
 
     for code in subject_codes:
         if only_codes is not None and code not in only_codes:
             continue
-        pending = enrolled[code][:]
+        pending = [sv for sv in enrolled[code] if (sv, code) not in seated]
         random.shuffle(pending)
 
         while pending:
@@ -359,11 +361,8 @@ def generated_exam_schedule(students, subjects, rooms, room_software, subject_so
 
 
 # ======================================================================
-# Scheduling front-end: CP-SAT (src/algo/exam_scheduler.py) with the greedy scheduler as fallback
+# Scheduling front-end: automatic CP-SAT with a greedy fallback
 # ======================================================================
-ALGORITHMS = ("auto", "cpsat", "greedy")
-
-
 def _load_cp_sat():
     """Import schedule_cp_sat lazily so the greedy path works without ortools installed."""
     try:
@@ -414,29 +413,21 @@ def rebalance_sessions(sessions, registrations, rooms):
 
 
 def schedule_exams(students, subjects, rooms, room_software, subject_software, slots,
-                   algorithm="auto", time_limit=30, workers=None, seed=None):
+                   time_limit=30, workers=None, seed=None, enrolled=None):
     """
-    Returns (sessions, registrations, unscheduled, info).
-      greedy : the original greedy scheduler.
-      cpsat  : exam_scheduler.schedule_cp_sat (always returns a valid schedule, but may skip whole
-               subjects that do not fit in one slot or that it could not place within time_limit).
-      auto   : cpsat, then the greedy scheduler places the skipped subjects around the CP-SAT result
-               (a subject may then be split over several slots). Falls back to greedy if ortools is missing.
+    Returns (sessions, registrations, unscheduled, info), selecting the scheduling
+    implementation automatically and using the greedy scheduler as a fallback.
     """
-    if algorithm not in ALGORITHMS:
-        raise ValueError(f"algorithm must be one of {ALGORITHMS}")
-    enrolled = build_enrollment(students, [s["ma_mon"] for s in subjects])
+    if enrolled is None:          # normally supplied by generate_all so it can be saved to dang_ky_mon
+        enrolled = build_enrollment(students, [s["ma_mon"] for s in subjects])
     args = (students, subjects, rooms, room_software, subject_software, slots)
     info = {"algorithm": "greedy"}
 
     cp_sat = None
-    if algorithm != "greedy":
-        try:
-            cp_sat = _load_cp_sat()
-        except ImportError as exc:
-            if algorithm == "cpsat":
-                raise
-            info["warning"] = f"Không dùng được CP-SAT, đã chuyển sang thuật toán tham lam. {exc}"
+    try:
+        cp_sat = _load_cp_sat()
+    except ImportError as exc:
+        info["warning"] = f"Không dùng được CP-SAT, đã chuyển sang thuật toán tham lam. {exc}"
 
     if cp_sat is None:
         sessions, registrations, unscheduled = generated_exam_schedule(*args, enrolled=enrolled)
@@ -450,7 +441,7 @@ def schedule_exams(students, subjects, rooms, room_software, subject_software, s
     info.update(algorithm="cpsat", solver_status=stats["status"], solve_time=round(stats["solve_time"], 1),
                 rooms_opened=stats.get("rooms_opened"), skipped_subjects=stats.get("unscheduled_subjects", 0),
                 workers=workers)
-    if unscheduled and algorithm == "auto":
+    if unscheduled:
         skipped = len(unscheduled)
         sessions, registrations, unscheduled = generated_exam_schedule(
             *args, enrolled=enrolled, existing=(sessions, registrations),
@@ -480,7 +471,8 @@ def insert_software(connection, data_list):
 
 def insert_students(connection, data_list):
     cursor = connection.cursor()
-    sql = """INSERT INTO sinh_vien (ma_sv, ho_ten, ngay_sinh, gioi_tinh, email, so_dien_thoai, lop, khoa, khoa_hoc)
+    sql = """INSERT INTO sinh_vien
+             (ma_sv, ho_ten, ngay_sinh, gioi_tinh, email, so_dien_thoai, lop, khoa, khoa_hoc)
              VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"""
     values = [(d['ma_sv'], d['ho_ten'], d['ngay_sinh'], unicodedata.normalize('NFC', d['gioi_tinh']), d['email'],
                d['so_dien_thoai'], d['lop'], d['khoa'], d['khoa_hoc']) for d in data_list]
@@ -529,6 +521,13 @@ def insert_time_slots(connection, data_list):
     cursor.executemany(sql, values)
 
 
+def insert_enrollments(connection, enrolled):
+    """dang_ky_mon: which student sits which subject (the INPUT of the scheduler)."""
+    cursor = connection.cursor()
+    values = [(ma_sv, ma_mon) for ma_mon, svs in enrolled.items() for ma_sv in svs]
+    cursor.executemany("INSERT INTO dang_ky_mon (ma_sv, ma_mon) VALUES (%s, %s)", values)
+
+
 def insert_plan(connection, name, note=None):
     """Create a draft plan (phuong_an) and return its id."""
     cursor = connection.cursor()
@@ -554,25 +553,18 @@ def insert_registrations(connection, data_list):
 
 
 # Child tables first, so DELETE never violates a foreign key.
-CLEAR_ORDER = ["dang_ky_thi", "lich_thi", "phuong_an", "mon_thi_phan_mem", "phong_may_phan_mem",
-               "khung_gio", "mon_thi", "phong_may", "phan_mem", "sinh_vien"]
+CLEAR_ORDER = ["dang_ky_mon", "dang_ky_thi", "lich_thi", "phuong_an",
+               "trang_thai_thi", "mon_thi_phan_mem", "phong_may_phan_mem", "khung_gio", "mon_thi",
+               "phong_may", "phan_mem", "sinh_vien"]
 
 
-def generate_all(connection, n_students, n_subjects, n_rooms, n_days, seed=None, log=print,
-                 publish=True, algorithm="auto", time_limit=30, workers=None):
+def generate_all(connection, n_students, n_subjects, n_rooms, n_days, seed=None, log=print):
     """
-    Replace the whole dataset inside ONE transaction: if anything fails, the previous data
-    is restored (rollback). Returns a summary dict (used by the Streamlit page).
-
-    The data is generated and the exam schedule is solved IN MEMORY first; the transaction that
-    wipes and rewrites the tables only starts afterwards, so a long CP-SAT run never holds row locks.
-    algorithm: 'auto' (CP-SAT + greedy repair), 'cpsat', or 'greedy'; time_limit: solver seconds.
-    workers: CP-SAT threads (None = up to 8). With a seed, workers=1 gives reproducible results.
+    Replace the default input dataset inside ONE transaction. Scheduling is intentionally
+    left to the UI-triggered backend solver so its current parameters determine the result.
     """
     if min(n_students, n_subjects, n_rooms, n_days) < 1:
         raise ValueError("All quantities must be >= 1")
-    if algorithm not in ALGORITHMS:
-        raise ValueError(f"algorithm must be one of {ALGORITHMS}")
     if seed is not None:
         random.seed(seed)
         Faker.seed(seed)
@@ -586,7 +578,7 @@ def generate_all(connection, n_students, n_subjects, n_rooms, n_days, seed=None,
             raise RuntimeError("Node hiện tại ở chế độ chỉ đọc (read_only=1, có thể là replica). "
                                "Hãy kết nối vào MASTER để sinh dữ liệu.")
 
-        # Phase 0: generate + schedule in memory (no locks held while the solver runs)
+        # Phase 0: generate master and input data only.
         raw_software = generated_software()
         raw_students = generated_students(n_students)
         raw_rooms = generated_rooms(n_rooms)
@@ -594,10 +586,8 @@ def generate_all(connection, n_students, n_subjects, n_rooms, n_days, seed=None,
         raw_slots = generated_time_slots(n_days)
         raw_room_sw = generated_room_software(raw_rooms)
         raw_subject_sw = generated_subject_software(raw_subjects)
-        raw_sessions, raw_registrations, unscheduled, info = schedule_exams(
-            raw_students, raw_subjects, raw_rooms, raw_room_sw, raw_subject_sw, raw_slots,
-            algorithm=algorithm, time_limit=time_limit, workers=workers, seed=seed)
-        log(f"Phase 0 done: data generated and scheduled ({info['algorithm']})")
+        raw_enrollment = build_enrollment(raw_students, [s["ma_mon"] for s in raw_subjects])
+        log("Phase 0 done: default input data generated")
 
         # Phase 1: wipe + write. Plans that are not in 'NHAP' are locked by triggers
         # (02_views_triggers.sql): unlock them first so the wipe is allowed.
@@ -611,19 +601,8 @@ def generate_all(connection, n_students, n_subjects, n_rooms, n_days, seed=None,
         insert_time_slots(connection, raw_slots)
         insert_room_software(connection, raw_room_sw)
         insert_subject_software(connection, raw_subject_sw)
+        insert_enrollments(connection, raw_enrollment)
         log("Phase 1 done: master data")
-
-        label = {"greedy": "thuật toán tham lam", "cpsat": "CP-SAT",
-                 "cpsat+greedy": "CP-SAT + tham lam bù"}[info["algorithm"]]
-        note = f"Sinh bởi generate_data.py; {info['algorithm']}"
-        if "solver_status" in info:
-            note += f"; solver={info['solver_status']} {info['solve_time']}s"
-        ma_pa = insert_plan(connection, f"Phương án mẫu ({label})", note)
-        insert_sessions(connection, raw_sessions, ma_pa)
-        insert_registrations(connection, raw_registrations)
-        if publish:   # the sample plan becomes the official schedule students/proctors can see
-            cursor.execute("UPDATE phuong_an SET trang_thai = 'DA_CONG_BO' WHERE ma_pa = %s", (ma_pa,))
-        log("Phase 2 done: plan, sessions & registrations")
 
         connection.commit()
     except Exception:
@@ -633,13 +612,11 @@ def generate_all(connection, n_students, n_subjects, n_rooms, n_days, seed=None,
         cursor.close()
 
     return {
-        "ma_pa": ma_pa, "published": bool(publish), "solver": info,
         "students": len(raw_students), "subjects": len(raw_subjects),
+        "course_registrations": sum(len(student_ids) for student_ids in raw_enrollment.values()),
         "rooms": len(raw_rooms),
         "rooms_maintenance": sum(r["tinh_trang"] != "Working" for r in raw_rooms),
-        "slots": len(raw_slots), "sessions": len(raw_sessions),
-        "registrations": len(raw_registrations),
-        "unscheduled": len(unscheduled), "unscheduled_sample": unscheduled[:5],
+        "slots": len(raw_slots),
     }
 
 
@@ -653,20 +630,14 @@ def main():
     amt_of_rooms = int(input("Number of computer rooms: "))
     cnt_exam_days = int(input("Number of exam days: "))
 
-    algo = input(f"Scheduling algorithm {list(ALGORITHMS)} (default auto): ").strip() or "auto"
-    tl = input("Solver time limit in seconds (default 30): ").strip()
-
     connection = get_master_connection()
     try:
         summary = generate_all(connection, amt_of_students, amt_of_subjects,
-                               amt_of_rooms, cnt_exam_days, algorithm=algo,
-                               time_limit=int(tl) if tl else 30)
-        print(f"Algorithm used: {summary['solver']}")
-        print(f"Exam sessions: {summary['sessions']}, registrations: {summary['registrations']}")
-        if summary["unscheduled"]:
-            print(f"Unscheduled registrations (add rooms or exam days): {summary['unscheduled']}")
-            print(f"First 5 unscheduled (student, subject): {summary['unscheduled_sample']}")
-        print("Data generation completed successfully.")
+                               amt_of_rooms, cnt_exam_days)
+        print(f"Students={summary['students']} Subjects={summary['subjects']} "
+              f"Rooms={summary['rooms']} Course registrations={summary['course_registrations']} "
+              f"Slots={summary['slots']}")
+        print("Input data generated. Use the UI to run the exam scheduler.")
     finally:
         connection.close()
 

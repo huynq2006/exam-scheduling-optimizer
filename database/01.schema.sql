@@ -21,7 +21,8 @@ CREATE TABLE sinh_vien (
     PRIMARY KEY (ma_sv),
     UNIQUE KEY uq_sv_email (email),
     KEY idx_sv_lop (lop),
-    CONSTRAINT chk_sv_khoa_hoc CHECK (khoa_hoc BETWEEN 2000 AND 2100)
+    CONSTRAINT chk_sv_khoa_hoc CHECK (khoa_hoc BETWEEN 2020 AND 2026)
+    -- trang_thai ENUM('Hop le', 'Chua nop hoc phi', 'Cam thi') NOT NULL
 ) ENGINE=InnoDB;
 
 ALTER TABLE quan_ly_thi.sinh_vien MODIFY COLUMN gioi_tinh ENUM('Nam','Nu') NOT NULL;
@@ -67,6 +68,15 @@ CREATE TABLE mon_thi (
     PRIMARY KEY (ma_mon),
     CONSTRAINT chk_mt_tc CHECK (so_tin_chi BETWEEN 1 AND 6),
     CONSTRAINT chk_mt_tl CHECK (thoi_luong_phut BETWEEN 15 AND 240)
+) ENGINE=InnoDB;
+
+-- Sinh viên đăng ký môn nào (đầu vào độc lập với lịch thi đã xếp).
+CREATE TABLE dang_ky_mon (
+    ma_sv  VARCHAR(12) NOT NULL,
+    ma_mon VARCHAR(10) NOT NULL,
+    PRIMARY KEY (ma_sv, ma_mon),
+    CONSTRAINT fk_dkm_sv  FOREIGN KEY (ma_sv)  REFERENCES sinh_vien(ma_sv) ON DELETE CASCADE,
+    CONSTRAINT fk_dkm_mon FOREIGN KEY (ma_mon) REFERENCES mon_thi(ma_mon) ON DELETE CASCADE
 ) ENGINE=InnoDB;
  
 -- Software each exam requires
@@ -118,7 +128,7 @@ CREATE TABLE lich_thi (
     CONSTRAINT fk_lt_phong FOREIGN KEY (ma_phong) REFERENCES phong_may(ma_phong),
     CONSTRAINT fk_lt_khung FOREIGN KEY (ma_khung) REFERENCES khung_gio(ma_khung)
 ) ENGINE=InnoDB;
- 
+
 -- ---------- 7. DangKyThi (student seated in a session) ----------
 CREATE TABLE dang_ky_thi (
     ma_sv    VARCHAR(12) NOT NULL,
