@@ -198,6 +198,23 @@ export async function clearStatus(maSv: string, maMon: string | null): Promise<v
 export async function previewImport(fileName: string, text: string): Promise<ImportPreview> {
   const parsed = parseCsv(text);
 
+  if (parsed.errors.length) {
+    return {
+      tenFile: fileName,
+      tongDong: parsed.rows.length,
+      hopLe: 0,
+      khop: 0,
+      khongTonTai: 0,
+      trungLap: 0,
+      errors: parsed.errors.map(({ line, message }) => ({
+        dong: line,
+        maSv: "",
+        lyDo: message,
+      })),
+      rows: [],
+    };
+  }
+
   const missing = missingColumns(parsed.headers);
   if (missing.length) {
     return {

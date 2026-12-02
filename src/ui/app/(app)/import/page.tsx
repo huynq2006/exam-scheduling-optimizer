@@ -122,7 +122,9 @@ export default function ImportPage() {
     if (!preview) return null;
     return {
       hopLe: preview.rows.filter((r) => r.hopLe).length,
-      loi: preview.rows.filter((r) => !r.hopLe).length,
+      loi:
+        preview.rows.filter((r) => !r.hopLe).length +
+        (preview.rows.length ? 0 : preview.errors.length),
     };
   }, [preview]);
 
@@ -305,6 +307,16 @@ export default function ImportPage() {
             </div>
           </div>
 
+          {!preview.rows.length && preview.errors.length ? (
+            <ul className="mx-5 mb-3 rounded-lg bg-rose-50 p-3 text-[12px] text-rose-700 ring-1 ring-inset ring-rose-200">
+              {preview.errors.map((e, i) => (
+                <li key={`${e.dong}-${i}`}>
+                  Dòng {e.dong}: {e.lyDo}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
           <Table>
             <thead>
               <tr>
@@ -339,7 +351,10 @@ export default function ImportPage() {
                   <td className="whitespace-nowrap">
                     <StatusPill trangThai={r.trangThai} short />
                   </td>
-                  <td className="max-w-[200px] truncate text-[12px] text-ink-500" title={r.lyDo ?? ""}>
+                  <td
+                    className="max-w-[200px] whitespace-pre-line text-[12px] text-ink-500"
+                    title={r.lyDo ?? ""}
+                  >
                     {r.lyDo ?? "—"}
                   </td>
                   <td className="text-center">
