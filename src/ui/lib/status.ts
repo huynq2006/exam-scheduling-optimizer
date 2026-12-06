@@ -99,6 +99,8 @@ interface RosterRow {
  * nằm trong danh sách — chỉ khác là có trạng thái để tô màu.
  */
 export async function fetchRoster(maLich: number): Promise<RosterEntry[]> {
+  // The published schedule is read from the master. Its roster must be read
+  // from the same database, even if the replica has not caught up.
   const rows = await query<RosterRow>(
     `SELECT dk.ma_sv, sv.ho_ten, sv.lop, sv.khoa, dk.so_may, dk.diem
        FROM dang_ky_thi dk
@@ -106,6 +108,7 @@ export async function fetchRoster(maLich: number): Promise<RosterEntry[]> {
       WHERE dk.ma_lich = ?
       ORDER BY dk.so_may`,
     [maLich],
+    "master",
   );
 
   if (!rows.length) return [];
@@ -114,6 +117,7 @@ export async function fetchRoster(maLich: number): Promise<RosterEntry[]> {
   const session = await query<{ ma_mon: string }>(
     `SELECT ma_mon FROM lich_thi WHERE ma_lich = ? LIMIT 1`,
     [maLich],
+    "master",
   );
   const maMon = session[0]?.ma_mon ?? "";
 

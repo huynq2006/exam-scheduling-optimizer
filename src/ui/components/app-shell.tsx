@@ -122,7 +122,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex shrink-0 items-center gap-2.5 px-5 py-5">
         <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent-600 text-[13px] font-bold text-white">LT</span>
         <div className="leading-tight">
-          <p className="text-[13.5px] font-semibold tracking-tight text-ink-900">Xếp lịch thi</p>
+          <p className="text-[13.5px] font-semibold tracking-tight text-ink-900">Cổng đào tạo</p>
           <p className="text-[11px] text-ink-400">{isStudent ? "Cổng sinh viên" : "Phòng Đào tạo"}</p>
         </div>
       </div>
@@ -220,7 +220,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
 
           <div className="flex min-w-0 items-center gap-2 text-[12.5px] text-ink-400">
-            <span className="hidden sm:inline">Xếp lịch thi</span>
+            <span className="hidden sm:inline">Cổng đào tạo</span>
             <ChevronRight className="hidden h-3.5 w-3.5 sm:inline" />
             <span className="truncate font-medium text-ink-700">{currentLabel}</span>
           </div>

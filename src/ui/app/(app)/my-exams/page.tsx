@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo } from "react";
-import { CalendarClock, CalendarX2, CheckCircle2, Clock, MapPin } from "lucide-react";
+import { CalendarClock, CalendarX2, Clock, MapPin } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { useStudentSchedule } from "@/lib/student";
-import { formatDate, weekdayOf } from "@/lib/utils";
-import { caWithTime, hinhThucPlain, softwarePlain } from "@/lib/labels";
+import { formatDate } from "@/lib/utils";
+import { caWithTime } from "@/lib/labels";
+import { StudentExamStatus } from "@/components/status-ui";
+import { StudentExamList } from "@/components/student-exam-list";
 import {
   Badge,
   Button,
@@ -13,8 +15,6 @@ import {
   CardHeader,
   EmptyState,
   PageHeader,
-  Stat,
-  Table,
 } from "@/components/ui";
 
 /** "2026-11-16" so với hôm nay, theo giờ máy người dùng. */
@@ -29,19 +29,13 @@ export default function MyExamsPage() {
   const { user } = useApp();
   const { data, loading, error, reload } = useStudentSchedule(user?.maSv);
 
-  const exams = data?.exams ?? [];
-
-  const { next, days, rooms } = useMemo(() => {
-    const sorted = [...exams].sort(
-      (a, b) => a.ngayThi.localeCompare(b.ngayThi) || a.caThi - b.caThi,
-    );
-    const upcoming = sorted.find((e) => daysUntil(e.ngayThi) >= 0) ?? null;
-    return {
-      next: upcoming,
-      days: Array.from(new Set(sorted.map((e) => e.ngayThi))).sort(),
-      rooms: Array.from(new Set(sorted.map((e) => e.maPhong))),
-    };
-  }, [exams]);
+  const exams = useMemo(
+    () => [...(data?.exams ?? [])].sort((a, b) =>
+      a.ngayThi.localeCompare(b.ngayThi) || a.gioBd.localeCompare(b.gioBd),
+    ),
+    [data?.exams],
+  );
+  const next = exams.find((exam) => daysUntil(exam.ngayThi) >= 0);
 
   if (loading) {
     return (
@@ -90,153 +84,50 @@ export default function MyExamsPage() {
     );
   }
 
-  const nextIn = next ? daysUntil(next.ngayThi) : null;
-
   return (
     <>
       <PageHeader
         eyebrow="Tra cứu"
         title="Lịch thi của tôi"
-        desc={
-          data
-            ? `${data.student.hoTen} · ${data.student.maSv} · Lớp ${data.student.lop} · ${data.student.khoa}`
-            : undefined
-        }
+        desc={data ? `${data.student.hoTen} · ${data.student.maSv} · Lớp ${data.student.lop} · ${data.student.khoa}` : undefined}
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat
-          label="Số ca thi"
-          value={`${exams.length}`}
-          hint={`Trong ${days.length} ngày thi`}
-          icon={<CalendarClock className="h-4 w-4" />}
-          tone="info"
-        />
-        <Stat
-          label="Ca thi gần nhất"
-          value={next ? formatDate(next.ngayThi) : "—"}
-          hint={
-            next
-              ? nextIn === 0
-                ? "Hôm nay"
-                : `Còn ${nextIn} ngày · ${caWithTime(next.caThi, next.gioBd, next.gioKt)}`
-              : "Không còn ca nào phía trước"
-          }
-          icon={<Clock className="h-4 w-4" />}
-          tone={nextIn !== null && nextIn <= 3 ? "warning" : "neutral"}
-        />
-        <Stat
-          label="Phòng máy phải đến"
-          value={`${rooms.length}`}
-          hint={rooms.join(", ")}
-          icon={<MapPin className="h-4 w-4" />}
-          tone="neutral"
-        />
-        <Stat
-          label="Trạng thái lịch"
-          value="Đã công bố"
-          hint="Chỉ hiển thị phương án đã công bố"
-          icon={<CheckCircle2 className="h-4 w-4" />}
-          tone="success"
-        />
-      </div>
-
-      {next ? (
-        <Card className="mt-4">
-          <CardHeader
-            title="Ca thi gần nhất"
-            desc="Có mặt trước giờ bắt đầu ít nhất 15 phút, mang theo thẻ sinh viên."
-            action={<Badge tone={nextIn !== null && nextIn <= 3 ? "warning" : "info"}>
-              {nextIn === 0 ? "Hôm nay" : `Còn ${nextIn} ngày`}
-            </Badge>}
-          />
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {next && (
+        <Card className="mb-4 border-accent-200 bg-accent-50/40">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-400">Học phần</p>
-              <p className="mt-1 text-[14px] font-semibold text-ink-900">{next.tenMon}</p>
-              <p className="font-mono text-[11.5px] text-ink-400">{next.maMon}</p>
+              <h2 className="text-xs font-medium text-accent-700">Ca thi sắp tới</h2>
+              <p className="mt-1 text-lg font-semibold text-ink-900">{next.tenMon}</p>
             </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-400">Thời gian</p>
-              <p className="mt-1 text-[14px] font-semibold text-ink-900">
-                {weekdayOf(next.ngayThi)}, {formatDate(next.ngayThi)}
-              </p>
-              <p className="text-[11.5px] text-ink-400">{caWithTime(next.caThi, next.gioBd, next.gioKt)}</p>
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-400">Phòng thi</p>
-              <p className="mt-1 text-[14px] font-semibold text-ink-900">{next.maPhong}</p>
-              <p className="text-[11.5px] text-ink-400">
-                {next.tenPhong} · {next.toaNha}, tầng {next.tang}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-400">Máy số</p>
-              <p className="mt-1 text-[14px] font-semibold text-ink-900">{next.soMay}</p>
-              <p className="text-[11.5px] text-ink-400">{hinhThucPlain(next.hinhThuc)}</p>
-            </div>
+            <Badge tone="info">{daysUntil(next.ngayThi) === 0 ? "Hôm nay" : `Còn ${daysUntil(next.ngayThi)} ngày`}</Badge>
           </div>
+          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-ink-700">
+            <span className="inline-flex items-center gap-2">
+              <Clock className="h-4 w-4 shrink-0 text-ink-500" />
+              {formatDate(next.ngayThi)} · {caWithTime(next.caThi, next.gioBd, next.gioKt)}
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <MapPin className="h-4 w-4 shrink-0 text-ink-500" />
+              {next.maPhong}, máy {next.soMay} · Nhà {next.toaNha}, tầng {next.tang}
+            </span>
+          </div>
+          <StudentExamStatus trangThai={next.trangThai} lyDo={next.lyDo} />
+          <p className="mt-2 text-xs text-ink-500">
+            {next.trangThai
+              ? "Liên hệ Phòng Đào tạo để kiểm tra điều kiện dự thi."
+              : "Có mặt trước giờ bắt đầu ít nhất 15 phút, mang theo thẻ sinh viên."}
+          </p>
         </Card>
-      ) : null}
+      )}
 
-      <Card className="mt-4" padded={false}>
-        <div className="p-5 pb-3">
+      <Card padded={false}>
+        <div className="border-b border-ink-100 px-4 py-3 sm:px-5">
           <CardHeader
-            title="Toàn bộ lịch thi"
-            action={<Badge tone="neutral">{exams.length} ca</Badge>}
+            title="Lịch đã công bố"
+            action={<Badge tone="neutral">{exams.length} ca thi</Badge>}
           />
         </div>
-        <Table>
-          <thead>
-            <tr>
-              <th>Ngày &amp; ca thi</th>
-              <th>Học phần</th>
-              <th>Hình thức</th>
-              <th>Phòng thi</th>
-              <th className="text-center">Máy số</th>
-            </tr>
-          </thead>
-          <tbody>
-            {exams.map((e) => {
-              const d = daysUntil(e.ngayThi);
-              return (
-                <tr key={e.maLich}>
-                  <td className="whitespace-nowrap">
-                    <span className="font-medium text-ink-800">
-                      {weekdayOf(e.ngayThi)}, {formatDate(e.ngayThi)}
-                    </span>
-                    <span className="ml-1.5 text-[11.5px] text-ink-400">
-                      {caWithTime(e.caThi, e.gioBd, e.gioKt)}
-                    </span>
-                    {d >= 0 && d <= 3 ? (
-                      <Badge tone="warning" className="ml-2">
-                        {d === 0 ? "Hôm nay" : `${d} ngày nữa`}
-                      </Badge>
-                    ) : null}
-                  </td>
-                  <td className="whitespace-nowrap">
-                    <span className="font-medium text-ink-800">{e.tenMon}</span>
-                    <span className="ml-1.5 font-mono text-[11.5px] text-ink-400">{e.maMon}</span>
-                    <span className="ml-1.5 text-[11.5px] text-ink-400">· {e.soTinChi} TC</span>
-                  </td>
-                  <td className="whitespace-nowrap text-[12.5px] text-ink-600">
-                    {hinhThucPlain(e.hinhThuc)}
-                    <span className="ml-1 text-ink-400">· {e.thoiLuongPhut} phút</span>
-                  </td>
-                  <td className="whitespace-nowrap text-[12.5px]">
-                    {e.maPhong}
-                    <span className="ml-1 text-ink-400">
-                      · {e.toaNha}, tầng {e.tang}
-                    </span>
-                  </td>
-                  <td className="text-center tabular-nums">
-                    <Badge tone="info">{e.soMay}</Badge>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </Table>
+        <StudentExamList exams={exams} />
       </Card>
 
       <Card className="mt-4">

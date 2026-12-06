@@ -1,4 +1,5 @@
 import { query, type DbRole } from "./db";
+import { effectiveStatus, fetchStudentStatuses } from "./status";
 import type {
   Enrollment,
   Room,
@@ -273,7 +274,8 @@ interface StudentExamRow {
  * đọc thẳng `lich_thi`, để sinh viên không thấy bản nháp đang xếp dở.
  */
 export async function fetchStudentExams(maSv: string): Promise<StudentExam[]> {
-  const rows = await query<StudentExamRow>(
+  const [rows, statuses] = await Promise.all([
+    query<StudentExamRow>(
     `SELECT v.ma_lich, v.ma_mon, m.ten_mon, m.so_tin_chi, m.thoi_luong_phut, m.hinh_thuc,
             k.ngay_thi, k.ca_thi, k.gio_bat_dau, k.gio_ket_thuc,
             p.ma_phong, p.ten_phong, p.toa_nha, p.tang, p.suc_chua, p.he_dieu_hanh,
@@ -291,10 +293,14 @@ export async function fetchStudentExams(maSv: string): Promise<StudentExam[]> {
                p.ma_phong, p.ten_phong, p.toa_nha, p.tang, p.suc_chua, p.he_dieu_hanh,
                d.so_may, d.diem
       ORDER BY k.ngay_thi, k.ca_thi, p.ma_phong`,
-    [maSv],
-  );
+      [maSv],
+      "master",
+    ),
+    fetchStudentStatuses(maSv),
+  ]);
 
   return rows.map((r) => ({
+    ...getStudentExamStatus(r.ma_mon),
     maLich: Number(r.ma_lich),
     maMon: r.ma_mon,
     tenMon: r.ten_mon,
@@ -315,4 +321,9 @@ export async function fetchStudentExams(maSv: string): Promise<StudentExam[]> {
     soMay: Number(r.so_may),
     diem: r.diem === null || r.diem === undefined ? null : Number(r.diem),
   }));
+
+  function getStudentExamStatus(maMon: string) {
+    const status = effectiveStatus(statuses, maSv, maMon);
+    return { trangThai: status?.trangThai ?? null, lyDo: status?.lyDo ?? null };
+  }
 }

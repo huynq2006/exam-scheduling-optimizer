@@ -39,6 +39,17 @@ export function StatusPill({
   );
 }
 
+export function StudentExamStatus({ trangThai, lyDo }: { trangThai: string | null; lyDo: string | null }) {
+  if (!trangThai) return null;
+
+  return (
+    <div className="mt-1 space-y-1 whitespace-normal">
+      <StatusPill trangThai={trangThai} />
+      {lyDo && <p className="max-w-xs break-words text-[11.5px] text-ink-600">{lyDo}</p>}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Drawer trượt từ phải                                                */
 /* ------------------------------------------------------------------ */

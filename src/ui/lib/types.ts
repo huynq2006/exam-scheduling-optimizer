@@ -39,6 +39,8 @@ export interface StudentExam {
   phanMemPhong: string[];
   soMay: number;
   diem: number | null;
+  trangThai: ExamStatus | null;
+  lyDo: string | null;
 }
 
 /* ------------------------------------------------------------------ */
