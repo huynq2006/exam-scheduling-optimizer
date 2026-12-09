@@ -9,28 +9,29 @@ import sys
 from datetime import time as dtime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from exam_scheduler import schedule_cp_sat  # noqa: E402
+from src.algo.exam_scheduler import schedule_cp_sat  # noqa: E402
 
 
 def _time(value):
     """'07:30' -> datetime.time, hoặc giữ nguyên nếu đã đúng kiểu."""
     if isinstance(value, dtime):
         return value
-    hour, minute = str(value).split(":")[:2]
-    return dtime(int(hour), int(minute))
+    return dtime.fromisoformat(str(value))
 
 
 def main():
     payload = json.load(sys.stdin)
 
     subjects = [
-        {"ma_mon": s["maMon"], "thoi_luong_phut": int(s["thoiLuongPhut"])}
+        {"ma_mon": s["maMon"], "thoi_luong_phut": int(s["thoiLuongPhut"]),
+         "hinh_thuc": s.get("hinhThuc", "On-screen")}
         for s in payload["subjects"]
     ]
     rooms = [
-        {"ma_phong": r["maPhong"], "suc_chua": int(r["sucChua"]), "tinh_trang": r["tinhTrang"]}
+        {"ma_phong": r["maPhong"], "suc_chua": int(r["sucChua"]), "tinh_trang": r["tinhTrang"],
+         "loai_phong": r.get("loaiPhong", "Lab")}
         for r in payload["rooms"]
     ]
     room_software = [
@@ -69,6 +70,8 @@ def main():
         subject_software=subject_software,
         slots=slots,
         enrolled=enrolled,
+        same_slot=params.get("sameSlot", []),
+        blocked={tuple(pair) for pair in payload.get("blocked", [])},
         alpha=float(params.get("alpha", 1)),
         beta=float(params.get("beta", 3)),
         gamma=float(params.get("gamma", 1)),

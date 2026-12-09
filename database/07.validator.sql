@@ -3,7 +3,7 @@
 -- Kiểm tra dữ liệu ĐÃ GHI trong lich_thi / dang_ky_thi, không phụ thuộc solver.
 -- Chỉ kiểm tra MỘT phương án (phuong_an): mặc định là phương án 'DA_CONG_BO' mới nhất,
 -- nếu chưa có thì phương án mới nhất. Muốn kiểm tra phương án khác: xem view vv_pa_xet bên dưới.
--- Yêu cầu: đã chạy 01_schema.sql và có bảng dang_ky_mon (đầu vào: SV đăng ký môn nào).
+-- Yêu cầu: đã chạy 01.schema.sql và 02.views.sql, có bảng dang_ky_mon (đầu vào: SV đăng ký môn nào).
 -- Cách dùng:  1) chạy cả file  2) xem bảng tóm tắt (mục 3)  3) dòng LOI -> SELECT * FROM vv_<tên>
 -- =====================================================================
 USE quan_ly_thi;
@@ -72,16 +72,16 @@ SELECT l.ma_lich, l.ma_phong, p.tinh_trang
 FROM vv_lich l JOIN phong_may p ON p.ma_phong = l.ma_phong
 WHERE p.tinh_trang <> 'Working';
 
--- C2b: hai buổi cùng phòng + cùng khung (schema đã có UNIQUE nên thường rỗng)
+-- C2b: hai buổi cùng phòng có thời gian giao nhau trong ngày
 CREATE OR REPLACE VIEW vv_c2b_trung_phong_khung AS
-SELECT ma_phong, ma_khung, COUNT(*) AS so_buoi
-FROM vv_lich GROUP BY ma_phong, ma_khung HAVING COUNT(*) > 1;
+SELECT o.* FROM v_ca_chong_gio o JOIN vv_pa_xet p ON p.ma_pa = o.ma_pa
+WHERE o.ma_phong = o.phong_khac;
 
 -- C3: sĩ số vượt sức chứa
 CREATE OR REPLACE VIEW vv_c3_vuot_suc_chua AS
-SELECT s.ma_lich, s.ma_phong, s.si_so, p.suc_chua
+SELECT s.ma_lich, s.ma_phong, s.si_so, LEAST(30, p.suc_chua) AS cho_thi
 FROM vv_si_so s JOIN phong_may p ON p.ma_phong = s.ma_phong
-WHERE s.si_so > p.suc_chua;
+WHERE s.si_so > LEAST(30, p.suc_chua);
 
 -- C3b: số máy ngoài khoảng 1..sức chứa
 CREATE OR REPLACE VIEW vv_c3b_so_may_sai AS
@@ -95,6 +95,7 @@ WHERE d.so_may < 1 OR d.so_may > p.suc_chua;
 CREATE OR REPLACE VIEW vv_c3c_thieu_phan_mem AS
 SELECT l.ma_lich, l.ma_mon, l.ma_phong, pm.ten_pm
 FROM vv_lich l
+JOIN mon_thi m ON m.ma_mon = l.ma_mon AND m.hinh_thuc <> 'Paper'
 JOIN mon_thi_phan_mem mp ON mp.ma_mon = l.ma_mon
 JOIN phan_mem pm ON pm.ma_pm = mp.ma_pm
 LEFT JOIN phong_may_phan_mem pp ON pp.ma_phong = l.ma_phong AND pp.ma_pm = mp.ma_pm
@@ -102,9 +103,10 @@ WHERE pp.ma_pm IS NULL;
 
 -- C4: sinh viên thi hai buổi cùng khung giờ (ràng buộc schema không ép được)
 CREATE OR REPLACE VIEW vv_c4_sv_trung_khung AS
-SELECT d.ma_sv, l.ma_khung, COUNT(*) AS so_buoi, GROUP_CONCAT(l.ma_mon) AS cac_mon
-FROM vv_dk d JOIN vv_lich l ON l.ma_lich = d.ma_lich
-GROUP BY d.ma_sv, l.ma_khung HAVING COUNT(*) > 1;
+SELECT a.ma_sv, o.ma_lich, o.ma_lich_khac
+FROM v_ca_chong_gio o JOIN vv_pa_xet p ON p.ma_pa = o.ma_pa
+JOIN dang_ky_thi a ON a.ma_lich = o.ma_lich
+JOIN dang_ky_thi b ON b.ma_lich = o.ma_lich_khac AND b.ma_sv = a.ma_sv;
 
 -- ---------------------------------------------------------------------
 -- 3. BẢNG TÓM TẮT: mỗi dòng một kiểm tra
@@ -119,6 +121,8 @@ UNION ALL SELECT 'C2b Trung phong + khung gio',         COUNT(*), IF(COUNT(*)=0,
 UNION ALL SELECT 'C3  Si so vuot suc chua',             COUNT(*), IF(COUNT(*)=0,'OK','LOI') FROM vv_c3_vuot_suc_chua
 UNION ALL SELECT 'C3b So may ngoai 1..suc chua',        COUNT(*), IF(COUNT(*)=0,'OK','LOI') FROM vv_c3b_so_may_sai
 UNION ALL SELECT 'C3c Phong thieu phan mem',            COUNT(*), IF(COUNT(*)=0,'OK','LOI') FROM vv_c3c_thieu_phan_mem
+UNION ALL SELECT 'C3d Sai loai phong thi', COUNT(*), IF(COUNT(*)=0,'OK','LOI')
+  FROM v_vi_pham v JOIN vv_pa_xet p ON p.ma_pa = v.ma_pa WHERE v.loai = 'SAI_LOAI_PHONG'
 UNION ALL SELECT 'C4  SV thi 2 buoi cung khung',        COUNT(*), IF(COUNT(*)=0,'OK','LOI') FROM vv_c4_sv_trung_khung;
 
 -- ---------------------------------------------------------------------

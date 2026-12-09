@@ -5,7 +5,7 @@ import { CalendarClock, CalendarX2, Clock, MapPin } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { useStudentSchedule } from "@/lib/student";
 import { formatDate } from "@/lib/utils";
-import { caWithTime } from "@/lib/labels";
+import { caWithTime, seatLabel } from "@/lib/labels";
 import { StudentExamStatus } from "@/components/status-ui";
 import { StudentExamList } from "@/components/student-exam-list";
 import {
@@ -108,7 +108,7 @@ export default function MyExamsPage() {
             </span>
             <span className="inline-flex items-center gap-2">
               <MapPin className="h-4 w-4 shrink-0 text-ink-500" />
-              {next.maPhong}, máy {next.soMay} · Nhà {next.toaNha}, tầng {next.tang}
+              {next.maPhong}, {seatLabel(next.hinhThuc, next.soMay)} · Nhà {next.toaNha}, tầng {next.tang}
             </span>
           </div>
           <StudentExamStatus trangThai={next.trangThai} lyDo={next.lyDo} />

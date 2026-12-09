@@ -20,7 +20,7 @@ import {
 
 const TABS = [
   { id: "subjects", label: "Học phần" },
-  { id: "rooms", label: "Phòng máy" },
+  { id: "rooms", label: "Phòng thi" },
   { id: "slots", label: "Ngày & ca thi" },
   { id: "enrollment", label: "Sĩ số học phần" },
   { id: "compat", label: "Phòng phù hợp" },
@@ -114,7 +114,7 @@ export default function InputsPage() {
       <PageHeader
         eyebrow="Chuẩn bị kỳ thi"
         title="Dữ liệu kỳ thi"
-        desc="Kiểm tra học phần, phòng máy, ca thi và sĩ số trước khi xếp lịch."
+        desc="Kiểm tra học phần, phòng thi, ca thi và sĩ số trước khi xếp lịch."
       />
 
       <div className="mb-4 grid gap-3 sm:grid-cols-4">
@@ -219,8 +219,8 @@ function RoomsTab({ rooms: ROOMS }: { rooms: Room[] }) {
     <Card padded={false}>
       <div className="flex flex-wrap items-end justify-between gap-3 p-5 pb-4">
         <CardHeader
-          title={`${rows.length} phòng máy`}
-          desc="Sức chứa là số chỗ ngồi tối đa của phòng."
+          title={`${rows.length} phòng thi`}
+          desc="Mỗi phòng nhận tối đa 30 sinh viên một ca. Phòng nhỏ hơn nhận theo số chỗ thực có."
         />
         <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-ink-600">
           <input
@@ -236,8 +236,9 @@ function RoomsTab({ rooms: ROOMS }: { rooms: Room[] }) {
         <thead>
           <tr>
             <th>Phòng</th>
+            <th>Loại phòng</th>
             <th>Vị trí</th>
-            {sort.header("capacity", "Sức chứa")}
+            {sort.header("capacity", "Chỗ thi / chỗ thực có")}
             <th>Hệ điều hành</th>
             <th>Tình trạng</th>
             <th>Phần mềm đã cài</th>
@@ -250,11 +251,12 @@ function RoomsTab({ rooms: ROOMS }: { rooms: Room[] }) {
                 <span className="font-medium text-ink-800">{r.maPhong}</span>
                 <span className="ml-1.5 text-[12px] text-ink-400">{r.tenPhong}</span>
               </td>
+              <td>{r.loaiPhong === "Classroom" ? "Phòng thường" : "Phòng máy"}</td>
               <td className="whitespace-nowrap text-[12.5px]">
                 {r.toaNha}, tầng {r.tang}
               </td>
-              <td className="text-center tabular-nums">{r.sucChua} chỗ</td>
-              <td className="text-[12.5px]">{r.heDieuHanh}</td>
+              <td className="text-center tabular-nums">{r.sucChua} / {r.sucChuaVatLy}</td>
+              <td className="text-[12.5px]">{r.heDieuHanh || "—"}</td>
               <td>
                 <Badge tone={r.tinhTrang === "Working" ? "success" : "warning"}>
                   {roomStatusLabel(r.tinhTrang)}
@@ -272,7 +274,7 @@ function RoomsTab({ rooms: ROOMS }: { rooms: Room[] }) {
                       </span>
                     ))
                   ) : (
-                    <span className="text-[12.5px] text-ink-400">Chưa cài phần mềm thi</span>
+                    <span className="text-[12.5px] text-ink-400">{r.loaiPhong === "Classroom" ? "—" : "Chưa cài phần mềm thi"}</span>
                   )}
                 </div>
               </td>
@@ -373,7 +375,7 @@ function EnrollmentTab({
             ).map((s) => {
               const n = perSubject.get(s.maMon) ?? 0;
               const eligible = ROOMS.filter(
-                (r) => r.tinhTrang === "Working" && isCompatible(s.phanMem, r.phanMem),
+                (r) => r.tinhTrang === "Working" && isCompatible(s, r),
               );
               const seats = eligible.reduce((a, r) => a + r.sucChua, 0);
               const short = seats < n;
@@ -420,7 +422,7 @@ function CompatTab({ subjects: SUBJECTS, rooms: ROOMS }: { subjects: Subject[]; 
       <div className="p-5 pb-4">
         <CardHeader
           title="Phòng phù hợp theo học phần"
-          desc="Dấu tích là phòng cài đủ phần mềm học phần yêu cầu."
+          desc="Dấu tích cho biết phòng phù hợp với hình thức thi và yêu cầu phần mềm."
         />
       </div>
       <div className="overflow-x-auto">
@@ -443,7 +445,7 @@ function CompatTab({ subjects: SUBJECTS, rooms: ROOMS }: { subjects: Subject[]; 
                   <span className="ml-1.5 font-mono text-[11.5px] text-ink-400">{s.maMon}</span>
                 </td>
                 {working.map((r) => {
-                  const ok = isCompatible(s.phanMem, r.phanMem);
+                  const ok = isCompatible(s, r);
                   return (
                     <td key={r.maPhong} className="text-center">
                       {ok ? (
@@ -462,8 +464,7 @@ function CompatTab({ subjects: SUBJECTS, rooms: ROOMS }: { subjects: Subject[]; 
       <div className="flex items-start gap-2 border-t border-ink-100 px-5 py-3 text-[11.5px] leading-relaxed text-ink-400">
         <MonitorX className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span>
-          Phòng đang bảo trì không có trong bảng này. Học phần không yêu cầu phần mềm riêng thì thi
-          được ở mọi phòng đang dùng.
+          Môn thi giấy dùng phòng thường. Môn thi máy dùng phòng máy đã cài đủ phần mềm. Bảng chỉ hiện các phòng đang hoạt động.
         </span>
       </div>
     </Card>

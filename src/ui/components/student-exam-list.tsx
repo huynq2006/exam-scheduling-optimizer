@@ -1,5 +1,5 @@
 import { StudentExamStatus } from "@/components/status-ui";
-import { caWithTime, hinhThucPlain } from "@/lib/labels";
+import { caWithTime, hinhThucPlain, seatLabel } from "@/lib/labels";
 import type { StudentExam } from "@/lib/types";
 import { formatDate, weekdayOf } from "@/lib/utils";
 
@@ -21,7 +21,7 @@ export function StudentExamList({ exams, showRoom = true }: { exams: StudentExam
               <p className="mt-0.5 text-[13px] font-medium tabular-nums text-ink-900">{caWithTime(exam.caThi, exam.gioBd, exam.gioKt)}</p>
             </div>
             <div>
-              <p className="text-[13px] font-medium text-ink-900">{showRoom ? `${exam.maPhong}, máy ${exam.soMay}` : `Máy ${exam.soMay}`}</p>
+              <p className="text-[13px] font-medium text-ink-900">{showRoom && `${exam.maPhong}, `}{seatLabel(exam.hinhThuc, exam.soMay)}</p>
               {showRoom && <p className="mt-0.5 text-xs text-ink-500">Nhà {exam.toaNha}, tầng {exam.tang}</p>}
             </div>
           </div>

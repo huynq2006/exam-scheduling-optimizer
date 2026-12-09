@@ -89,38 +89,8 @@ def test_s2_over_capacity_uses_two_slots():
     assert {r["ma_sv"] for r in registrations} == {s["ma_sv"] for s in students}
 
 
-def test_s3_term_shortage_seats_six_and_leaves_two_seats_empty():
-    """9 SV, tối đa 8 chỗ qua 2 khung: xếp 6, bỏ 3, còn trống 2 ghế."""
-    students = [{"ma_sv": f"SV{i}", "lop": "CNTT"} for i in range(1, 10)]
-    subjects = [{"ma_mon": "M1", "thoi_luong_phut": 60}]
-    rooms = [
-        {"ma_phong": "P1", "suc_chua": 2, "tinh_trang": "Working"},
-        {"ma_phong": "P2", "suc_chua": 2, "tinh_trang": "Working"},
-    ]
-
-    sessions, registrations, unscheduled, _ = _run(
-        students, subjects, rooms, _two_slots(), {"M1": [s["ma_sv"] for s in students]}
-    )
-
-    assert len(registrations) == 6
-    assert len(unscheduled) == 3
-    assert {ma_mon for _, ma_mon in unscheduled} == {"M1"}
-
-    seated = {r["ma_sv"] for r in registrations}
-    dropped = {ma_sv for ma_sv, _ in unscheduled}
-    assert len(seated) == 6
-    assert seated.isdisjoint(dropped)
-    assert seated | dropped == {f"SV{i}" for i in range(1, 10)}
-
-    capacity = {r["ma_phong"]: r["suc_chua"] for r in rooms}
-    room_of = _room_of(sessions)
-    total_seats = sum(capacity[room_of[s["ma_lich"]]] for s in sessions)
-    assert total_seats - len(registrations) == 2
-
-
-@pytest.mark.xfail(strict=True, reason="Chia phần đều 3/3/3 bỏ 1 phần dù còn 2 ghế: tối ưu sẽ là 8 xếp / 1 bỏ")
 def test_s3_optimal_capacity_would_seat_eight():
-    """9 SV, 8 chỗ: hành vi mong đợi là 8 xếp, 1 bỏ (hiện tại chỉ 6 xếp)."""
+    """9 SV, 8 chỗ: hành vi mong đợi là 8 xếp, 1 bỏ."""
     students = [{"ma_sv": f"SV{i}", "lop": "CNTT"} for i in range(1, 10)]
     subjects = [{"ma_mon": "M1", "thoi_luong_phut": 60}]
     rooms = [
@@ -227,7 +197,6 @@ def test_s6_two_subjects_one_slot_schedules_one():
     assert unscheduled[0] == ("SV1", ({"M1", "M2"} - {scheduled}).pop())
 
 
-@pytest.mark.xfail(strict=True, reason="C2/C4 chỉ so ma_khung, không phát hiện 2 khung chồng giờ")
 def test_s7_overlapping_slots_are_not_double_booked():
     """2 khung khác mã nhưng chồng giờ: không được xếp cùng SV/phòng vào cả hai."""
     students = [{"ma_sv": "SV1", "lop": "CNTT"}]

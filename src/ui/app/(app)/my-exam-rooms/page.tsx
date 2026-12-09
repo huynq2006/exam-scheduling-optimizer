@@ -102,7 +102,7 @@ export default function MyRoomsPage() {
         <Card>
           <EmptyState
             title="Chưa có phòng thi nào"
-            desc="Phòng máy sẽ hiện ở đây khi lịch thi của bạn được công bố."
+            desc="Phòng thi sẽ hiện ở đây khi lịch thi của bạn được công bố."
             icon={<CalendarX2 className="h-6 w-6" />}
           />
         </Card>
@@ -115,7 +115,7 @@ export default function MyRoomsPage() {
       <PageHeader
         eyebrow="Tra cứu"
         title="Phòng thi của tôi"
-        desc="Xem vị trí phòng, số máy và phần mềm đã cài."
+        desc="Xem địa điểm và chỗ ngồi của từng môn thi."
       />
 
       <div className="space-y-4">
@@ -136,7 +136,7 @@ export default function MyRoomsPage() {
                       <Building2 className="h-3.5 w-3.5 text-ink-300" />
                       Nhà {g.toaNha}, tầng {g.tang}
                     </span>
-                    <span>{g.sucChua} máy</span>
+                    <span>{g.sucChua} chỗ thi</span>
                     <span>{g.heDieuHanh}</span>
                   </p>
                 </div>
@@ -147,10 +147,10 @@ export default function MyRoomsPage() {
             <div className="border-y border-ink-100">
               <StudentExamList exams={g.exams} showRoom={false} />
             </div>
-            <p className="flex items-start gap-1.5 px-4 py-3 text-xs leading-relaxed text-ink-500 sm:px-5">
+            {g.exams[0].hinhThuc !== "Paper" && <p className="flex items-start gap-1.5 px-4 py-3 text-xs leading-relaxed text-ink-500 sm:px-5">
               <Package className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-400" />
               <span>Phần mềm: {softwarePlain(g.phanMem)}</span>
-            </p>
+            </p>}
           </Card>
         ))}
       </div>
@@ -158,7 +158,7 @@ export default function MyRoomsPage() {
       <Card className="mt-4">
         <CardHeader
           title="Trước khi vào thi"
-          desc="Ngồi đúng số máy đã phân. Nếu máy gặp sự cố, báo giám thị."
+          desc="Kiểm tra mã phòng và ngồi đúng số ghế hoặc số máy ghi trên lịch."
         />
       </Card>
     </>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -12,6 +12,7 @@ import {
   Play,
   Users,
 } from "lucide-react";
+import type { PublishedSchedule } from "@/lib/types";
 import { useApp } from "@/lib/store";
 import { useDataset } from "@/lib/dataset";
 import { formatDateTime } from "@/lib/utils";
@@ -26,11 +27,41 @@ import {
 } from "@/components/ui";
 
 export default function SolvePage() {
-  const { params, runSolver, result, clearResult } = useApp();
+  const { params, saveParams, runSolver, result, clearResult } = useApp();
   const { subjects: SUBJECTS, rooms: ROOMS, slots: SLOTS, enrollment: ENROLLMENT, loading, error: dataError, reload } = useDataset();
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  const sameSlot = params.sameSlot ?? SUBJECTS.filter(s => s.hinhThuc === "Paper").map(s => s.maMon);
+  const [published,setPublished] = useState<PublishedSchedule | null>(null);
+  const [incident,setIncident] = useState(0);
+  const [local,setLocal] = useState(true);
+  const [drafts,setDrafts] = useState<{id:number;base:number; total:number;rooms:number;days:number;times:number;roomsOnly:number}[]>([]);
+  const [preview,setPreview] = useState<{id:number;subject:string;room:string;day:string;start:string;finish:string;total:number}[]>([]);
+  const [previewId,setPreviewId] = useState(0);
+  async function viewDraft(id:number) {
+    try {
+      const r = await fetch("/api/schedule/drafts?id="+id,{cache:"no-store"});
+      if (!r.ok) throw new Error("Không tải được lịch nháp.");
+      setPreview(await r.json()); setPreviewId(id);
+    } catch(e) {setError((e as Error).message)}
+  }
+  async function refresh() {
+    const [a,b] = await Promise.all(["drafts","published"].map(path => fetch("/api/schedule/"+path,{cache:"no-store"})));
+    if (!a.ok || !b.ok) throw new Error("Không tải được danh sách phương án.");
+    setDrafts(await a.json()); setPublished(await b.json());
+  }
+  useEffect(() => { refresh().catch(e => setError(e.message)); },[]);
+  async function publish(id:number) {
+    if (!window.confirm(`Công bố phương án #${id} cho sinh viên?`)) return;
+    setRunning(true); setError(null); setSuccess(null);
+    try {
+      const r = await fetch("/api/schedule/drafts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})});
+      if (!r.ok) throw new Error((await r.json()).error);
+      setSuccess(`Đã công bố phương án #${id}.`); setIncident(0); setPreviewId(0); await refresh();
+    } catch(e) {setError((e as Error).message)} finally {setRunning(false)}
+  }
 
   const working = ROOMS.filter((r) => r.tinhTrang === "Working");
   const examDays = new Set(SLOTS.map((s) => s.ngayThi)).size;
@@ -44,13 +75,12 @@ export default function SolvePage() {
 
   async function solve() {
     if (running || missing.length) return;
-    if (!window.confirm("Nếu xếp thành công, lịch mới sẽ được công bố và thay lịch hiện tại. Bạn muốn tiếp tục?")) return;
     setRunning(true);
     setError(null);
     setSuccess(null);
-    const outcome = await runSolver(params);
+    const outcome = await runSolver({...params,sameSlot,incident,localRepair:!!incident && local});
     if (!outcome.ok) setError(outcome.message);
-    else setSuccess(outcome.message);
+    else {setSuccess(outcome.message); await refresh().catch(e => setError(e.message));}
     setRunning(false);
   }
 
@@ -96,7 +126,7 @@ export default function SolvePage() {
         <Card>
           <CardHeader
             title="Chạy xếp lịch"
-            desc="Khi xếp thành công, hệ thống sẽ lưu và công bố phương án mới."
+            desc="Xếp thử để xem và so sánh phương án trước khi công bố."
           />
 
           <p className="mt-4 text-[13px] text-ink-600">
@@ -106,6 +136,21 @@ export default function SolvePage() {
             </Link>
           </p>
 
+          <details className="mt-4"><summary>Quy định chia ca theo học phần</summary>
+            <p className="my-2 text-sm">Chọn môn bắt buộc thi cùng giờ. Các môn còn lại được phép tách ca.</p>
+            {SUBJECTS.map(s => <label key={s.maMon} className="block text-sm"><input type="checkbox" checked={sameSlot.includes(s.maMon)}
+              onChange={e => {
+                const selection = e.target.checked ? [...sameSlot,s.maMon] : sameSlot.filter(c => c!==s.maMon);
+                saveParams({...params,sameSlot:selection});
+              }}/> {s.tenMon}</label>)}
+          </details>
+          <label className="mt-4 block text-sm">Phòng gặp sự cố trong lịch đang công bố
+            <select className="block w-full border p-2" value={incident} onChange={e=>setIncident(Number(e.target.value))}>
+              <option value={0}>Không có sự cố</option>{published?.sessions.map(s=>{
+                const t=SLOTS.find(t=>t.maKhung===s.maKhung);
+                return <option key={s.maLich} value={s.maLich}>{s.maPhong} · {t?.ngayThi} {t?.gioBd} · {s.maMon}</option>
+              })}</select></label>
+          {!!incident && <label><input type="checkbox" checked={local} onChange={e=>setLocal(e.target.checked)}/> Chỉ chuyển nhóm bị ảnh hưởng (bỏ chọn để xếp lại toàn kỳ)</label>}
           {missing.length ? (
             <p id="missing-schedule-inputs" role="status" className="mt-4 text-[13px] text-amber-700">
               Chưa thể xếp lịch vì thiếu {missing.join(", ")}.{" "}
@@ -115,7 +160,7 @@ export default function SolvePage() {
           <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-ink-100 pt-4">
             <Button variant="primary" onClick={solve} disabled={running || missing.length > 0} aria-describedby={missing.length ? "missing-schedule-inputs" : undefined}>
               {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-              {running ? "Đang xếp lịch…" : "Xếp lịch thi"}
+              {running ? "Đang xếp lịch…" : "Tạo bản nháp"}
             </Button>
             <Link href="/published-schedule" className="ml-auto">
                 <Button variant="secondary" size="sm">
@@ -150,7 +195,7 @@ export default function SolvePage() {
                 icon: <GraduationCap className="h-3.5 w-3.5" />,
               },
               {
-                label: "Phòng máy dùng được",
+                label: "Phòng thi dùng được",
                 value: `${working.length} phòng`,
                 icon: <DoorOpen className="h-3.5 w-3.5" />,
               },
@@ -183,6 +228,17 @@ export default function SolvePage() {
         </Card>
       </div>
 
+      <Card className="mt-4"><CardHeader title="Phương án chờ duyệt" desc={`So với lịch đang công bố ${published ? "#"+published.maPa : "(chưa có)"}.`}/>
+        {!drafts.length && <p>Chưa có bản nháp.</p>}
+        {drafts.map(d=><div className="flex flex-wrap items-center gap-3 border-b py-3 text-sm" key={d.id}>
+          <strong>#{d.id}</strong><span>{d.total} lượt · {d.rooms} phòng</span>
+          {published && <span>{d.days} đổi ngày · {d.times} đổi ca cùng ngày · {d.roomsOnly} chỉ đổi phòng</span>}
+          <Button variant="secondary" size="sm" onClick={()=>viewDraft(d.id)}>Xem ca thi</Button>
+          <Button size="sm" disabled={running || d.base !== (published?.maPa ?? 0)} onClick={()=>publish(d.id)}>{d.base === (published?.maPa ?? 0) ? "Duyệt và công bố" : "Lịch gốc đã thay đổi"}</Button></div>)}
+        {!!previewId && <div className="mt-3"><h3>Ca thi trong phương án #{previewId}</h3>
+          <table className="table-base"><thead><tr><th>Ngày</th><th>Giờ</th><th>Môn</th><th>Phòng</th><th>Sĩ số</th></tr></thead>
+          <tbody>{preview.map(s=><tr key={s.id}><td>{s.day}</td><td>{s.start} - {s.finish}</td><td>{s.subject}</td><td>{s.room}</td><td>{s.total}</td></tr>)}</tbody></table>
+        </div>}</Card>
       {result ? (
         <div className="mt-4 animate-rise">
           <div className="mb-3 flex flex-wrap items-center gap-2">

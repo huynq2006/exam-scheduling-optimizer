@@ -15,7 +15,7 @@ const PRESETS: {
 }[] = [
   {
     id: "tiet_kiem_phong",
-    title: "Tiết kiệm phòng máy",
+    title: "Tiết kiệm phòng thi",
     desc: "Dồn ca vào ít phòng nhất có thể để đỡ tốn điện và nhân sự trông thi.",
     effect: "Có thể phải tách một học phần ra nhiều phòng.",
     params: { alpha: 5, beta: 3, gamma: 1, skipPenalty: 1000, timeLimit: 20, seed: 42, workers: 8 },
@@ -29,9 +29,9 @@ const PRESETS: {
   },
   {
     id: "khong_tach",
-    title: "Mỗi môn gọn một phòng",
-    desc: "Không tách một học phần sang nhiều phòng, dễ thông báo cho sinh viên.",
-    effect: "Học phần đông có thể không xếp được nếu thiếu phòng lớn.",
+    title: "Hạn chế tách phòng",
+    desc: "Ưu tiên dùng ít phòng cho cùng một học phần.",
+    effect: "Mỗi phòng vẫn chỉ nhận tối đa 30 sinh viên trong một ca.",
     params: { alpha: 1, beta: 3, gamma: 20, skipPenalty: 1000, timeLimit: 30, seed: 42, workers: 8 },
   },
 ];
@@ -142,18 +142,7 @@ export default function ParamsPage() {
                 onChange={(e) => update("gamma", Number(e.target.value))}
               />
             </Field>
-            <Field
-              label="Mức phạt khi phải bỏ học phần"
-              hint="Tăng mức này để hạn chế lượt thi bị bỏ sót."
-            >
-              <input
-                type="number"
-                min={0}
-                className={inputClass}
-                value={draft.skipPenalty}
-                onChange={(e) => update("skipPenalty", Number(e.target.value))}
-              />
-            </Field>
+            <p>Ưu tiên xếp đủ lượt đăng ký trước khi tính chi phí phòng và ca thi.</p>
           </div>
         </Card>
 

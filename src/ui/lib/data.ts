@@ -46,27 +46,27 @@ export const DEFAULT_PARAMS: SolverParams = {
 export const HARD_CONSTRAINTS = [
   {
     id: "C1",
-    title: "Mỗi môn thi đúng một khung giờ",
+    title: "Mỗi nhóm thi một lần",
     formula: "Σ_t y[c,t] + skip[c] = 1",
-    desc: "Môn được xếp đúng một lần, hoặc bị bỏ và ghi nhận là chưa xếp được.",
+    desc: "Mỗi nhóm sinh viên của một môn được xếp vào một ca. Nhóm còn thiếu chỗ được ghi vào danh sách chưa xếp.",
   },
   {
     id: "C2",
     title: "Một phòng, một ca mỗi khung giờ",
-    formula: "Σ_c x[c,r,t] ≤ 1",
-    desc: "Không hai môn cùng chiếm một phòng trong cùng khung giờ.",
+    formula: "Σ_{c,t đang diễn ra} x[c,r,t] ≤ 1",
+    desc: "Phòng chỉ trống từ lúc ca trước kết thúc, kể cả khi hai ca mang mã khác nhau.",
   },
   {
     id: "C3",
     title: "Tổng chỗ ngồi phủ hết sĩ số",
     formula: "Σ_r K[r]·x[c,r,t] ≥ n[c]·y[c,t]",
-    desc: "Môn đông sinh viên được tách sang nhiều phòng trong cùng khung giờ.",
+    desc: "Mỗi phòng nhận tối đa 30 người. Nếu phòng chỉ có 18 chỗ thì chỉ được xếp 18 sinh viên.",
   },
   {
     id: "C4",
     title: "Sinh viên không trùng giờ thi",
-    formula: "Σ_{c∈g} y[c,t] ≤ 1",
-    desc: "Mỗi nhóm sinh viên có cùng tập môn đăng ký chỉ thi tối đa một ca mỗi khung giờ.",
+    formula: "Σ_{c∈g,t đang diễn ra} y[c,t] ≤ 1",
+    desc: "Hai ca của cùng một sinh viên có thể nối tiếp nhau. Thời gian thi của hai ca phải tách biệt.",
   },
   {
     id: "C5",
@@ -88,8 +88,8 @@ export const HARD_CONSTRAINTS = [
   },
   {
     id: "f[c,r]",
-    title: "Tương thích phần mềm",
-    formula: "need[c] ⊆ have[r]",
-    desc: "Biến x[c,r,t] chỉ tồn tại khi phòng cài đủ toàn bộ phần mềm môn thi yêu cầu.",
+    title: "Phòng phù hợp với môn thi",
+    formula: "Thi giấy → phòng thường | Thi máy → phòng máy đủ phần mềm",
+    desc: "Phòng bảo trì được loại trước khi xếp cả hai hình thức thi.",
   },
 ];

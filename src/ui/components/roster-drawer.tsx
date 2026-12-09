@@ -20,6 +20,7 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
 ];
 
 export interface RosterTarget {
+  paper: boolean;
   maLich: number;
   tenMon: string;
   maMon: string;
@@ -229,7 +230,7 @@ export function RosterDrawer({
         <Table>
           <thead>
             <tr>
-              <th className="w-14 text-center">Máy</th>
+              <th className="w-14 text-center">{target.paper ? "Ghế" : "Máy"}</th>
               <th>Mã SV</th>
               <th>Họ tên</th>
               <th>Lớp</th>

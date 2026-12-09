@@ -11,6 +11,7 @@ import mysql from "mysql2/promise";
  */
 
 export type DbRole = "master" | "slave";
+export type ReadSource = DbRole | mysql.PoolConnection;
 
 interface DbConfig {
   host: string;
@@ -22,10 +23,12 @@ interface DbConfig {
 
 export async function masterTransaction<T>(
   work: (connection: mysql.PoolConnection) => Promise<T>,
+  serializable = false,
 ): Promise<T> {
   const connection = await getPool("master").getConnection();
   let started = false;
   try {
+    if (serializable) await connection.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
     await connection.beginTransaction();
     started = true;
     const result = await work(connection);
@@ -166,9 +169,9 @@ export function getPool(role: DbRole = "slave"): mysql.Pool {
 export async function query<T = Record<string, unknown>>(
   sql: string,
   params: unknown[] = [],
-  role: DbRole = "slave",
+  role: ReadSource = "slave",
 ): Promise<T[]> {
-  const [rows] = await getPool(role).query(sql, params);
+  const [rows] = await (typeof role === "string" ? getPool(role) : role).query(sql, params);
   return rows as T[];
 }
 

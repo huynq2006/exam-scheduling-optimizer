@@ -3,7 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { fetchDataset } from "@/lib/repository";
-import { publishSchedule, ScheduleConflictError } from "@/lib/schedule-persistence";
+import { datasetKey, overlaps, publishedSeats, repair } from "@/lib/incident";
+import { saveDraft, ScheduleConflictError } from "@/lib/schedule-persistence";
 import type { SolverParams } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -121,7 +122,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          "Dữ liệu trong DB chưa đủ để xếp lịch (cần học phần, phòng máy và khung giờ). " +
+          "Dữ liệu trong DB chưa đủ để xếp lịch (cần học phần, phòng thi và khung giờ). " +
           "Chạy scripts/generate_data.py để sinh dữ liệu.",
       },
       { status: 409 },
@@ -133,13 +134,38 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   }
+  const seats = await publishedSeats();
+  const base = seats[0]?.ma_pa ?? 0;
+  const key = datasetKey(dataset);
+  const sameSlot = params.sameSlot ?? dataset.subjects.filter(s => s.hinhThuc === "Paper").map(s => s.maMon);
+  if (!Array.isArray(sameSlot) || sameSlot.some(c => !dataset.subjects.some(s => s.maMon === c)))
+    return NextResponse.json({error:"Quy định chia ca chứa mã môn không hợp lệ."},{status:400});
+  const incident = seats.find(s => s.ma_lich === params.incident);
+  if (params.incident && !incident) return NextResponse.json({error:"Ca gặp sự cố đã thay đổi."},{status:409});
+  const original = dataset.slots.find(t => t.maKhung === incident?.ma_khung);
+  const blocked = original && incident ? dataset.slots.filter(t => overlaps(t,original)).map(t => [incident.ma_phong,t.maKhung]) : [];
+  if (params.localRepair && incident) {
+    try {
+      const fixed = repair(dataset,seats,incident.ma_lich,sameSlot);
+      for (const code of sameSlot) {
+        if (new Set(fixed.filter(s => s.ma_mon === code).map(s => s.ma_khung)).size > 1)
+          throw new Error("Lịch gốc đã chia ca môn " + code + ". Hãy xếp lại toàn kỳ.");
+      }
+      const sessions = [...new Map(fixed.map(s => [s.ma_lich,s])).values()];
+      const saved = await saveDraft(sessions,fixed,dataset.slots,base,key);
+      return NextResponse.json({maPa:saved.maPa,localRepair:true,published:false});
+    } catch(e) {
+      return NextResponse.json({error:(e as Error).message},{status:409});
+    }
+  }
   const payload = JSON.stringify({
     subjects: dataset.subjects,
     rooms: dataset.rooms,
     slots: dataset.slots,
     students: dataset.students.map((s) => ({ ma_sv: s.maSv, lop: s.lop })),
     enrollment: dataset.enrollment,
-    params,
+    params: {...params,sameSlot},
+    blocked,
     randomScores: false,
   });
 
@@ -178,7 +204,9 @@ export async function POST(request: Request) {
       if (solved.unscheduled?.length) {
         return NextResponse.json(
           {
-            error: `Còn ${solved.unscheduled.length} lượt đăng ký chưa xếp được; chưa lưu hoặc công bố phương án.`,
+            error: solved.stats.status === "UNKNOWN" ? "Hết thời gian tính trước khi tìm được lịch. Có thể thử tăng thời gian."
+              : [`Còn ${solved.unscheduled.length} lượt đăng ký chưa xếp.`, ...Object.entries(solved.stats.capacity_shortages ?? {})
+                 .map(([code,n]) => `${code} thiếu ít nhất ${n} chỗ trong cùng một khung.`)].join(" "),
             unscheduled: solved.unscheduled,
             stats: solved.stats,
           },
@@ -193,10 +221,10 @@ export async function POST(request: Request) {
       }
 
       try {
-        const saved = await publishSchedule(
+        const saved = await saveDraft(
           solved.sessions,
           solved.registrations,
-          dataset.slots,
+          dataset.slots, base, key,
         );
         const savedSessions = solved.sessions.map((session: { ma_lich: number }) => ({
           ...session,
@@ -214,7 +242,7 @@ export async function POST(request: Request) {
           registrations: savedRegistrations,
           slotSnapshot: dataset.slots,
           maPa: saved.maPa,
-          published: true,
+          published: false,
           python: label,
         });
       } catch (err) {

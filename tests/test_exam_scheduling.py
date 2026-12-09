@@ -93,8 +93,8 @@ def test_generate_all_creates_input_data_without_running_or_saving_a_schedule(mo
 
 def test_solve_cli_accepts_ui_payload_and_maps_enrollment(monkeypatch, capsys):
     payload = {
-        "subjects": [{"maMon": "M1", "thoiLuongPhut": 60}],
-        "rooms": [{"maPhong": "P1", "sucChua": 30, "tinhTrang": "Working"}],
+        "subjects": [{"maMon": "M1", "thoiLuongPhut": 60, "hinhThuc": "Paper"}],
+        "rooms": [{"maPhong": "P1", "sucChua": 30, "tinhTrang": "Working", "loaiPhong": "Classroom"}],
         "slots": [{
             "maKhung": 1,
             "ngayThi": "2026-12-01",
@@ -107,7 +107,8 @@ def test_solve_cli_accepts_ui_payload_and_maps_enrollment(monkeypatch, capsys):
     }
 
     def fake_schedule(**kwargs):
-        assert kwargs["subjects"] == [{"ma_mon": "M1", "thoi_luong_phut": 60}]
+        assert kwargs["subjects"] == [{"ma_mon": "M1", "thoi_luong_phut": 60, "hinh_thuc": "Paper"}]
+        assert kwargs["rooms"][0]["loai_phong"] == "Classroom"
         assert kwargs["enrolled"] == {"M1": ["SV1"]}
         return [], [], [], {"status": "FEASIBLE", "solve_time": 0}
 
