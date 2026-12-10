@@ -37,7 +37,7 @@ export async function saveDraft(
   sessions: SolvedSession[],
   registrations: SolvedRegistration[],
   slotSnapshot: Slot[],
-  base: number, dataKey: string,
+  base: number, dataKey: string, title: string,
 ): Promise<{ maPa: number; sessionIds: Map<number, number> }> {
   return masterTransaction(async (connection) => {
     const [rows] = await connection.query<DatabaseSlotRow[]>(
@@ -102,7 +102,7 @@ export async function saveDraft(
     const [planResult] = await connection.execute<ResultSetHeader>(
       `INSERT INTO phuong_an (ten_pa, trang_thai, ghi_chu)
        VALUES (?, 'NHAP', ?)`,
-      ["Phương án xếp lịch tự động", `draft:${base}:${dataKey}`],
+      [title, `draft:${base}:${dataKey}`],
     );
     const maPa = Number(planResult.insertId);
     const sessionIds = new Map<number, number>();

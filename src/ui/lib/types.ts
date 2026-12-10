@@ -101,10 +101,9 @@ export interface SolverParams {
   sameSlot?: string[];
   incident?: number;
   localRepair?: boolean;
-  alpha: number; // phạt mở phòng
-  beta: number; // phạt dồn nhiều ca trong một ngày
-  gamma: number; // phạt tách môn sang nhiều phòng
-  skipPenalty: number; // phạt bỏ môn không xếp được
+  dailyWeight: number;
+  restWeight: number;
+  roomWeight: number;
   timeLimit: number; // giây
   seed: number;
   workers: number;
@@ -136,8 +135,9 @@ export interface SolveStats {
   roomsOpened: number;
   sessions: number;
   unscheduledSubjects: number;
-  Z1: number;
-  Z2: number;
+  dailyExcess?: number;
+  shortRest?: number;
+  peakRooms?: number;
 }
 
 export interface SolveResult {

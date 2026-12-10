@@ -15,14 +15,30 @@ export async function GET(req: Request) {
     return NextResponse.json(sessions);
   }
   const rows = await query(`WITH seats AS (
-    SELECT l.ma_pa,l.ma_mon,l.ma_khung,l.ma_phong,d.ma_sv,k.ngay_thi
+    SELECT l.ma_pa,l.ma_mon,l.ma_khung,l.ma_phong,d.ma_sv,k.ngay_thi,k.gio_bat_dau,k.gio_ket_thuc,l.ma_lich
     FROM lich_thi l JOIN dang_ky_thi d USING(ma_lich) JOIN khung_gio k USING(ma_khung)
   ), active AS (SELECT s.* FROM seats s JOIN phuong_an p USING(ma_pa) WHERE p.cong_bo=1)
-  SELECT p.ma_pa AS id, CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(p.ghi_chu,':',2),':',-1) AS UNSIGNED) AS base,COUNT(*) AS total,COUNT(DISTINCT s.ma_phong) AS rooms,
+  , visits AS (
+    SELECT ma_pa, ROW_NUMBER() OVER student_day AS exam_num,
+      TIME_TO_SEC(gio_bat_dau)-LAG(TIME_TO_SEC(gio_ket_thuc)) OVER student_day AS gap_seconds
+    FROM seats WINDOW student_day AS (PARTITION BY ma_pa,ma_sv,ngay_thi ORDER BY gio_bat_dau,ma_lich)
+  ), quality AS (
+    SELECT ma_pa,SUM(exam_num>2) AS dailyExcess, SUM(IF(gap_seconds BETWEEN 0 AND 3599,1,0)) AS shortRest
+    FROM visits GROUP BY ma_pa
+  ), sessions AS (SELECT DISTINCT ma_pa,ma_lich,ngay_thi,gio_bat_dau,gio_ket_thuc FROM seats),
+  events AS (
+    SELECT ma_pa,ngay_thi,gio_bat_dau AS at_time,1 AS delta FROM sessions
+    UNION ALL SELECT ma_pa,ngay_thi,gio_ket_thuc,-1 FROM sessions
+  ), utilization AS (
+    SELECT ma_pa,SUM(SUM(delta)) OVER (PARTITION BY ma_pa,ngay_thi ORDER BY at_time) AS concurrent_rooms
+    FROM events GROUP BY ma_pa,ngay_thi,at_time
+  ), peak AS (SELECT ma_pa,MAX(concurrent_rooms) AS peakRooms FROM utilization GROUP BY ma_pa)
+  SELECT p.ma_pa AS id,p.ten_pa AS title,MAX(q.dailyExcess) AS dailyExcess,MAX(q.shortRest) AS shortRest,
+    MAX(peak.peakRooms) AS peakRooms,COUNT(DISTINCT s.ma_lich) AS roomSessions, CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(p.ghi_chu,':',2),':',-1) AS UNSIGNED) AS base,COUNT(*) AS total,COUNT(DISTINCT s.ma_phong) AS rooms,
     SUM(IF(a.ngay_thi<>s.ngay_thi,1,0)) AS days,
     SUM(IF(a.ngay_thi=s.ngay_thi AND a.ma_khung<>s.ma_khung,1,0)) AS times,
     SUM(IF(a.ma_khung=s.ma_khung AND a.ma_phong<>s.ma_phong,1,0)) AS roomsOnly
-    FROM phuong_an p JOIN seats s USING(ma_pa)
+    FROM phuong_an p JOIN seats s USING(ma_pa) JOIN quality q USING(ma_pa) JOIN peak USING(ma_pa)
     LEFT JOIN active a ON a.ma_sv=s.ma_sv AND a.ma_mon=s.ma_mon
     WHERE p.trang_thai='CHO_DUYET' AND p.ghi_chu LIKE 'draft:%'
     GROUP BY p.ma_pa ORDER BY p.ma_pa DESC`, [], "master");

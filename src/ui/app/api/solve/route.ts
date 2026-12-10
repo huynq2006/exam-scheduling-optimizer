@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { DEFAULT_PARAMS, profileName } from "@/lib/data";
 import { NextResponse } from "next/server";
 import { fetchDataset } from "@/lib/repository";
 import { datasetKey, overlaps, publishedSeats, repair } from "@/lib/incident";
@@ -134,6 +135,10 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   }
+  params = {...DEFAULT_PARAMS, ...params};
+  if ([params.dailyWeight, params.restWeight, params.roomWeight].some(w => !Number.isFinite(w) || w < 0)) {
+    return NextResponse.json({error:"Trọng số phải là số không âm."}, {status:400});
+  }
   const seats = await publishedSeats();
   const base = seats[0]?.ma_pa ?? 0;
   const key = datasetKey(dataset);
@@ -152,7 +157,7 @@ export async function POST(request: Request) {
           throw new Error("Lịch gốc đã chia ca môn " + code + ". Hãy xếp lại toàn kỳ.");
       }
       const sessions = [...new Map(fixed.map(s => [s.ma_lich,s])).values()];
-      const saved = await saveDraft(sessions,fixed,dataset.slots,base,key);
+      const saved = await saveDraft(sessions,fixed,dataset.slots,base,key,"Sửa cục bộ");
       return NextResponse.json({maPa:saved.maPa,localRepair:true,published:false});
     } catch(e) {
       return NextResponse.json({error:(e as Error).message},{status:409});
@@ -224,7 +229,7 @@ export async function POST(request: Request) {
         const saved = await saveDraft(
           solved.sessions,
           solved.registrations,
-          dataset.slots, base, key,
+          dataset.slots, base, key, profileName(params),
         );
         const savedSessions = solved.sessions.map((session: { ma_lich: number }) => ({
           ...session,

@@ -37,7 +37,7 @@ export default function SolvePage() {
   const [published,setPublished] = useState<PublishedSchedule | null>(null);
   const [incident,setIncident] = useState(0);
   const [local,setLocal] = useState(true);
-  const [drafts,setDrafts] = useState<{id:number;base:number; total:number;rooms:number;days:number;times:number;roomsOnly:number}[]>([]);
+  const [drafts,setDrafts] = useState<{id:number;title:string;dailyExcess:number;shortRest:number;roomSessions:number;peakRooms:number;base:number; total:number;rooms:number;days:number;times:number;roomsOnly:number}[]>([]);
   const [preview,setPreview] = useState<{id:number;subject:string;room:string;day:string;start:string;finish:string;total:number}[]>([]);
   const [previewId,setPreviewId] = useState(0);
   async function viewDraft(id:number) {
@@ -231,7 +231,8 @@ export default function SolvePage() {
       <Card className="mt-4"><CardHeader title="Phương án chờ duyệt" desc={`So với lịch đang công bố ${published ? "#"+published.maPa : "(chưa có)"}.`}/>
         {!drafts.length && <p>Chưa có bản nháp.</p>}
         {drafts.map(d=><div className="flex flex-wrap items-center gap-3 border-b py-3 text-sm" key={d.id}>
-          <strong>#{d.id}</strong><span>{d.total} lượt · {d.rooms} phòng</span>
+          <strong>#{d.id} · {d.title}</strong><span>{d.total} lượt · {d.roomSessions} ca phòng · cao điểm {d.peakRooms} phòng</span>
+          <span>{d.dailyExcess} lượt vượt hai môn/ngày · {d.shortRest} lượt nghỉ dưới 60 phút</span>
           {published && <span>{d.days} đổi ngày · {d.times} đổi ca cùng ngày · {d.roomsOnly} chỉ đổi phòng</span>}
           <Button variant="secondary" size="sm" onClick={()=>viewDraft(d.id)}>Xem ca thi</Button>
           <Button size="sm" disabled={running || d.base !== (published?.maPa ?? 0)} onClick={()=>publish(d.id)}>{d.base === (published?.maPa ?? 0) ? "Duyệt và công bố" : "Lịch gốc đã thay đổi"}</Button></div>)}
@@ -306,9 +307,10 @@ export default function SolvePage() {
                 ["Trạng thái bộ giải", result.stats.status],
                 ["Giá trị hàm mục tiêu", result.stats.objective.toFixed(1)],
                 ["Cận dưới", result.stats.bestBound.toFixed(1)],
-                ["Z1 · phòng mở", String(result.stats.Z1)],
-                ["Z2 · áp lực ngày", String(result.stats.Z2)],
-                ["Số ca theo bộ giải", String(result.stats.sessions)],
+                ["Lượt vượt hai môn/ngày", String(result.stats.dailyExcess ?? "—")],
+                ["Khoảng nghỉ dưới 60 phút", String(result.stats.shortRest ?? "—")],
+                ["Số phòng lúc cao điểm", String(result.stats.peakRooms ?? "—")],
+                ["Số ca phòng", String(result.stats.sessions)],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-3">
                   <dt className="text-ink-400">{k}</dt>
