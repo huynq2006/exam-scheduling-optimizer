@@ -1,4 +1,6 @@
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
+import { datasetKey } from "./incident";
+import { fetchDataset } from "./repository";
 import { masterTransaction } from "./db";
 import type { Slot } from "./types";
 
@@ -31,16 +33,17 @@ export class ScheduleConflictError extends Error {
   }
 }
 
-export async function publishSchedule(
+export async function saveDraft(
   sessions: SolvedSession[],
   registrations: SolvedRegistration[],
   slotSnapshot: Slot[],
+  base: number, dataKey: string,
 ): Promise<{ maPa: number; sessionIds: Map<number, number> }> {
   return masterTransaction(async (connection) => {
     const [rows] = await connection.query<DatabaseSlotRow[]>(
       `SELECT ma_khung, DATE_FORMAT(ngay_thi, '%Y-%m-%d') AS ngay_thi,
-              ca_thi, TIME_FORMAT(gio_bat_dau, '%H:%i') AS gio_bat_dau,
-              TIME_FORMAT(gio_ket_thuc, '%H:%i') AS gio_ket_thuc
+              ca_thi, IF(SECOND(gio_bat_dau) = 0, TIME_FORMAT(gio_bat_dau, '%H:%i'), TIME_FORMAT(gio_bat_dau, '%H:%i:%s')) AS gio_bat_dau,
+              IF(SECOND(gio_ket_thuc) = 0, TIME_FORMAT(gio_ket_thuc, '%H:%i'), TIME_FORMAT(gio_ket_thuc, '%H:%i:%s')) AS gio_ket_thuc
          FROM khung_gio
         ORDER BY ma_khung
         FOR UPDATE`,
@@ -99,7 +102,7 @@ export async function publishSchedule(
     const [planResult] = await connection.execute<ResultSetHeader>(
       `INSERT INTO phuong_an (ten_pa, trang_thai, ghi_chu)
        VALUES (?, 'NHAP', ?)`,
-      ["Phương án xếp lịch tự động", "Tạo từ giao diện xếp lịch bằng bộ giải CP-SAT."],
+      ["Phương án xếp lịch tự động", `draft:${base}:${dataKey}`],
     );
     const maPa = Number(planResult.insertId);
     const sessionIds = new Map<number, number>();
@@ -135,16 +138,31 @@ export async function publishSchedule(
       );
     }
 
-    await connection.execute(
-      `UPDATE phuong_an
-          SET trang_thai = 'LUU_TRU'
-        WHERE trang_thai = 'DA_CONG_BO'`,
-    );
-    await connection.execute(
-      "UPDATE phuong_an SET trang_thai = 'DA_CONG_BO' WHERE ma_pa = ?",
-      [maPa],
-    );
-
+    await connection.execute("UPDATE phuong_an SET trang_thai='CHO_DUYET' WHERE ma_pa=?", [maPa]);
     return { maPa, sessionIds };
   });
+}
+
+export async function approveDraft(id: number) {
+  return masterTransaction(async connection => {
+    const [plans] = await connection.query<RowDataPacket[]>(
+      "SELECT ma_pa,trang_thai,ghi_chu FROM phuong_an ORDER BY ma_pa FOR UPDATE");
+    const active = plans.find(p => p.trang_thai === "DA_CONG_BO");
+    const draft = plans.find(p => p.ma_pa === id);
+    if (active?.ma_pa === id) return;
+    const key = datasetKey(await fetchDataset(connection));
+    if (draft?.trang_thai !== "CHO_DUYET" || draft.ghi_chu !== `draft:${active?.ma_pa ?? 0}:${key}`)
+      throw new ScheduleConflictError("Lịch công bố hoặc dữ liệu đầu vào đã thay đổi. Hãy tạo bản nháp mới.");
+    const [errors] = await connection.query<RowDataPacket[]>("SELECT loai FROM v_vi_pham WHERE ma_pa=? LIMIT 1", [id]);
+    const [coverage] = await connection.query<RowDataPacket[]>(`
+      SELECT (SELECT COUNT(*) FROM dang_ky_mon) AS expected, COUNT(*) AS actual,
+             COUNT(DISTINCT e.ma_sv,e.ma_mon) AS matched
+        FROM lich_thi l JOIN dang_ky_thi d USING(ma_lich)
+        LEFT JOIN dang_ky_mon e ON e.ma_sv=d.ma_sv AND e.ma_mon=l.ma_mon WHERE l.ma_pa=?`,[id]);
+    const c = coverage[0];
+    if (errors.length || !Number(c.actual) || c.expected !== c.actual || c.actual !== c.matched)
+      throw new ScheduleConflictError("Bản nháp có vi phạm hoặc không khớp danh sách đăng ký.");
+    if (active) await connection.execute("UPDATE phuong_an SET trang_thai='LUU_TRU' WHERE ma_pa=?", [active.ma_pa]);
+    await connection.execute("UPDATE phuong_an SET trang_thai='DA_CONG_BO' WHERE ma_pa=?", [id]);
+  }, true);
 }

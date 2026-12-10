@@ -39,6 +39,8 @@ export interface StudentExam {
   phanMemPhong: string[];
   soMay: number;
   diem: number | null;
+  trangThai: ExamStatus | null;
+  lyDo: string | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -50,11 +52,13 @@ export interface Subject {
   tenMon: string;
   soTinChi: number;
   thoiLuongPhut: number;
-  hinhThuc: "On-screen" | "Computer-based test" | "Practical";
+  hinhThuc: "On-screen" | "Computer-based test" | "Practical" | "Paper";
   phanMem: string[];
 }
 
 export interface Room {
+  loaiPhong: "Lab" | "Classroom";
+  sucChuaVatLy: number;
   maPhong: string;
   tenPhong: string;
   toaNha: string;
@@ -94,6 +98,9 @@ export interface Enrollment {
 /* ------------------------------------------------------------------ */
 
 export interface SolverParams {
+  sameSlot?: string[];
+  incident?: number;
+  localRepair?: boolean;
   alpha: number; // phạt mở phòng
   beta: number; // phạt dồn nhiều ca trong một ngày
   gamma: number; // phạt tách môn sang nhiều phòng

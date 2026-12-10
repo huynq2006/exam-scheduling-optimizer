@@ -75,8 +75,13 @@ export function caWithTime(caThi: number, gioBd: string, gioKt: string) {
 export const HINH_THUC_PLAIN: Record<string, string> = {
   "On-screen": "Thi trên máy",
   "Computer-based test": "Trắc nghiệm trên máy",
+  Paper: "Thi giấy",
   Practical: "Thực hành",
 };
+
+export function seatLabel(hinhThuc: string, position: number) {
+  return hinhThuc === "Paper" ? `Ghế ${position}` : `Máy ${position}`;
+}
 
 export function hinhThucPlain(hinhThuc: string) {
   return HINH_THUC_PLAIN[hinhThuc] ?? hinhThuc;

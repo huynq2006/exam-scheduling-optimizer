@@ -1,3 +1,4 @@
+import type { Subject, Room } from "./types";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -32,6 +33,7 @@ export function weekdayOf(iso?: string) {
 export const HINH_THUC_LABEL: Record<string, string> = {
   "On-screen": "Thi trên máy",
   "Computer-based test": "Trắc nghiệm trên máy",
+  Paper: "Thi giấy",
   Practical: "Thực hành",
 };
 
@@ -41,13 +43,14 @@ export function percent(part: number, total: number) {
 }
 
 /** f[c,r] = phòng cài đủ toàn bộ phần mềm môn cần. */
-export function isCompatible(subjectPhanMem: string[], roomPhanMem: string[]) {
-  return subjectPhanMem.every((pm) => roomPhanMem.includes(pm));
+export function isCompatible(subject: Subject, room: Room) {
+  if (subject.hinhThuc === "Paper") return room.loaiPhong === "Classroom";
+  return room.loaiPhong === "Lab" && subject.phanMem.every((pm) => room.phanMem.includes(pm));
 }
 
 /** Số phút của một khung giờ, dùng để kiểm tra thời lượng môn có vừa khung không. */
 export function slotMinutes(gioBd: string, gioKt: string) {
-  const [bh, bm] = gioBd.split(":").map(Number);
-  const [kh, km] = gioKt.split(":").map(Number);
-  return kh * 60 + km - (bh * 60 + bm);
+  const [bh, bm, bs = 0] = gioBd.split(":").map(Number);
+  const [kh, km, ks = 0] = gioKt.split(":").map(Number);
+  return kh * 60 + km - (bh * 60 + bm) + (ks - bs) / 60;
 }

@@ -155,6 +155,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, message: data?.error ?? `Bộ giải trả về lỗi ${res.status}.` };
       }
 
+      if (data.localRepair) return {ok:true,message:`Đã lưu bản nháp #${data.maPa} sau khi chuyển nhóm gặp sự cố.`};
       const result: SolveResult = {
         sessions: (data.sessions ?? []).map((s: Record<string, unknown>) => ({
           maLich: Number(s.ma_lich),
@@ -194,10 +195,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         params,
       };
 
-      setState((prev) => ({ ...prev, params, result }));
+      setState((prev) => ({ ...prev, result }));
       return {
         ok: true,
-        message: `Phương án #${data.maPa} đã được lưu và công bố.`,
+        message: `Phương án #${data.maPa} đã được lưu để duyệt.`,
       };
     } catch (err) {
       return { ok: false, message: `Không gọi được API bộ giải: ${(err as Error).message}` };

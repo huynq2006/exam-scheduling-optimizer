@@ -88,7 +88,7 @@ export default function DashboardPage() {
           icon={<GraduationCap className="h-4 w-4" />}
         />
         <Stat
-          label="Phòng máy dùng được"
+          label="Phòng thi dùng được"
           value={`${working.length}/${ROOMS.length}`}
           hint={
             ROOMS.length - working.length > 0

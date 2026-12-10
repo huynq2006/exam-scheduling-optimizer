@@ -1,4 +1,5 @@
-import { query, type DbRole } from "./db";
+import { query, type ReadSource } from "./db";
+import { effectiveStatus, fetchStudentStatuses } from "./status";
 import type {
   Enrollment,
   Room,
@@ -26,6 +27,7 @@ interface SubjectRow {
 }
 
 interface RoomRow {
+  loai_phong: Room["loaiPhong"];
   ma_phong: string;
   ten_phong: string;
   toa_nha: string;
@@ -61,7 +63,7 @@ interface EnrollmentRow {
 
 /** "07:00:00" -> "07:00" */
 function hhmm(value: string): string {
-  return value.slice(0, 5);
+  return value.endsWith(":00") && value.length === 8 ? value.slice(0, 5) : value;
 }
 
 function splitList(value: string | null): string[] {
@@ -72,7 +74,7 @@ function splitList(value: string | null): string[] {
     .filter(Boolean);
 }
 
-export async function fetchSubjects(role: DbRole = "slave"): Promise<Subject[]> {
+export async function fetchSubjects(role: ReadSource = "slave"): Promise<Subject[]> {
   const rows = await query<SubjectRow>(`
     SELECT m.ma_mon, m.ten_mon, m.so_tin_chi, m.thoi_luong_phut, m.hinh_thuc,
            GROUP_CONCAT(DISTINCT pm.ten_pm ORDER BY pm.ten_pm SEPARATOR '||') AS phan_mem
@@ -93,15 +95,15 @@ export async function fetchSubjects(role: DbRole = "slave"): Promise<Subject[]> 
   }));
 }
 
-export async function fetchRooms(role: DbRole = "slave"): Promise<Room[]> {
+export async function fetchRooms(role: ReadSource = "slave"): Promise<Room[]> {
   const rows = await query<RoomRow>(`
-    SELECT p.ma_phong, p.ten_phong, p.toa_nha, p.tang, p.suc_chua,
+    SELECT p.ma_phong, p.ten_phong, p.toa_nha, p.tang, p.suc_chua, p.loai_phong,
            p.he_dieu_hanh, p.tinh_trang,
            GROUP_CONCAT(DISTINCT pm.ten_pm ORDER BY pm.ten_pm SEPARATOR '||') AS phan_mem
       FROM phong_may p
       LEFT JOIN phong_may_phan_mem x ON x.ma_phong = p.ma_phong
       LEFT JOIN phan_mem pm          ON pm.ma_pm = x.ma_pm
-     GROUP BY p.ma_phong, p.ten_phong, p.toa_nha, p.tang, p.suc_chua,
+     GROUP BY p.ma_phong, p.ten_phong, p.toa_nha, p.tang, p.suc_chua, p.loai_phong,
               p.he_dieu_hanh, p.tinh_trang
      ORDER BY p.ma_phong
   `, [], role);
@@ -111,14 +113,16 @@ export async function fetchRooms(role: DbRole = "slave"): Promise<Room[]> {
     tenPhong: r.ten_phong,
     toaNha: r.toa_nha,
     tang: Number(r.tang),
-    sucChua: Number(r.suc_chua),
+    sucChua: Math.min(30, Number(r.suc_chua)),
+    loaiPhong: r.loai_phong,
+    sucChuaVatLy: Number(r.suc_chua),
     heDieuHanh: r.he_dieu_hanh,
     tinhTrang: r.tinh_trang,
     phanMem: splitList(r.phan_mem),
   }));
 }
 
-export async function fetchSlots(role: DbRole = "slave"): Promise<Slot[]> {
+export async function fetchSlots(role: ReadSource = "slave"): Promise<Slot[]> {
   const rows = await query<SlotRow>(`
     SELECT ma_khung, ngay_thi, ca_thi, gio_bat_dau, gio_ket_thuc
       FROM khung_gio
@@ -134,7 +138,7 @@ export async function fetchSlots(role: DbRole = "slave"): Promise<Slot[]> {
   }));
 }
 
-export async function fetchStudents(role: DbRole = "slave"): Promise<Student[]> {
+export async function fetchStudents(role: ReadSource = "slave"): Promise<Student[]> {
   const rows = await query<StudentRow>(`
     SELECT ma_sv, ho_ten, ngay_sinh, gioi_tinh, email, lop, khoa
       FROM sinh_vien
@@ -155,7 +159,7 @@ export async function fetchStudents(role: DbRole = "slave"): Promise<Student[]> 
 /**
  * Đăng ký môn là đầu vào độc lập với lịch đã xếp, được lưu trong dang_ky_mon.
  */
-export async function fetchEnrollment(role: DbRole = "slave"): Promise<Enrollment[]> {
+export async function fetchEnrollment(role: ReadSource = "slave"): Promise<Enrollment[]> {
   const rows = await query<EnrollmentRow>(`
     SELECT ma_sv, ma_mon
       FROM dang_ky_mon
@@ -173,7 +177,7 @@ export interface Dataset {
   enrollment: Enrollment[];
 }
 
-export async function fetchDataset(role: DbRole = "slave"): Promise<Dataset> {
+export async function fetchDataset(role: ReadSource = "slave"): Promise<Dataset> {
   const [subjects, rooms, slots, students, enrollment] = await Promise.all([
     fetchSubjects(role),
     fetchRooms(role),
@@ -273,7 +277,8 @@ interface StudentExamRow {
  * đọc thẳng `lich_thi`, để sinh viên không thấy bản nháp đang xếp dở.
  */
 export async function fetchStudentExams(maSv: string): Promise<StudentExam[]> {
-  const rows = await query<StudentExamRow>(
+  const [rows, statuses] = await Promise.all([
+    query<StudentExamRow>(
     `SELECT v.ma_lich, v.ma_mon, m.ten_mon, m.so_tin_chi, m.thoi_luong_phut, m.hinh_thuc,
             k.ngay_thi, k.ca_thi, k.gio_bat_dau, k.gio_ket_thuc,
             p.ma_phong, p.ten_phong, p.toa_nha, p.tang, p.suc_chua, p.he_dieu_hanh,
@@ -291,10 +296,14 @@ export async function fetchStudentExams(maSv: string): Promise<StudentExam[]> {
                p.ma_phong, p.ten_phong, p.toa_nha, p.tang, p.suc_chua, p.he_dieu_hanh,
                d.so_may, d.diem
       ORDER BY k.ngay_thi, k.ca_thi, p.ma_phong`,
-    [maSv],
-  );
+      [maSv],
+      "master",
+    ),
+    fetchStudentStatuses(maSv),
+  ]);
 
   return rows.map((r) => ({
+    ...getStudentExamStatus(r.ma_mon),
     maLich: Number(r.ma_lich),
     maMon: r.ma_mon,
     tenMon: r.ten_mon,
@@ -309,10 +318,15 @@ export async function fetchStudentExams(maSv: string): Promise<StudentExam[]> {
     tenPhong: r.ten_phong,
     toaNha: r.toa_nha,
     tang: Number(r.tang),
-    sucChua: Number(r.suc_chua),
+    sucChua: Math.min(30, Number(r.suc_chua)),
     heDieuHanh: r.he_dieu_hanh,
     phanMemPhong: splitList(r.phan_mem),
     soMay: Number(r.so_may),
     diem: r.diem === null || r.diem === undefined ? null : Number(r.diem),
   }));
+
+  function getStudentExamStatus(maMon: string) {
+    const status = effectiveStatus(statuses, maSv, maMon);
+    return { trangThai: status?.trangThai ?? null, lyDo: status?.lyDo ?? null };
+  }
 }

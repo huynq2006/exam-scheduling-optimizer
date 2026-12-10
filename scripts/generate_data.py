@@ -11,6 +11,7 @@ from collections import defaultdict
 from datetime import date, time, timedelta
 # pyrefly: ignore[missing-import]
 from unidecode import unidecode
+from src.algo.exam_rules import compatible, exam_capacity, overlap_groups, seconds
 import unicodedata 
 
 # ======================================================================
@@ -38,7 +39,7 @@ SUBJECT_CATALOG = [
     ("INT1449", "Lập trình di động", 3, 90, "Practical", ["Android Studio"]),
     ("INT1405", "Hệ điều hành", 3, 60, "Computer-based test", ["Oracle VirtualBox"]),
     ("MAT1101", "Giải tích số", 2, 60, "Practical", ["MATLAB"]),
-    ("MAT1102", "Xác suất thống kê", 3, 60, "Practical", ["MATLAB", "Python"]),
+    ("MAT1102", "Xác suất thống kê", 3, 60, "Paper", []),
     ("ENG1201", "Tiếng Anh chuyên ngành", 2, 45, "Computer-based test", ["Microsoft Office"]),
     ("INF1101", "Tin học văn phòng", 2, 60, "Practical", ["Microsoft Office"]),
     ("DES1301", "Đồ họa kỹ thuật", 2, 90, "Practical", ["AutoCAD"]),
@@ -167,7 +168,7 @@ def generated_students(n):
     return students
 
 
-def generated_rooms(n):
+def generated_rooms(n, paper_rooms=0):
     """
     phong_may: computer-lab rooms with hardware configuration. ~5% are under maintenance.
     """
@@ -181,16 +182,18 @@ def generated_rooms(n):
         building = "A" if i < (n + 1) // 2 else "B"
         floor = random.randint(2, 5)
         code = f"P{building}{floor}{i + 1:03d}"  # e.g. PA2001 (unique through i + 1)
-        operating_sys = "Windows 11"
+        paper = i >= n - paper_rooms
+        operating_sys = "" if paper else "Windows 11"
         
         data = {
             "ma_phong": code,
-            "ten_phong": f"Phòng máy {code}",
+            "ten_phong": f"Phòng thi {code}" if paper else f"Phòng máy {code}",
+            "loai_phong": "Classroom" if paper else "Lab",
             "toa_nha": building,
             "tang": floor,
             "suc_chua": random.choice(ROOM_CAPACITIES),
             "he_dieu_hanh": operating_sys,
-            "tinh_trang": STATUS_MAINTENANCE if random.random() < 0.05 else "Working"
+            "tinh_trang": STATUS_MAINTENANCE if i not in (0, n - 1) and random.random() < 0.05 else "Working"
         }
         rooms.append(data)
 
@@ -204,6 +207,7 @@ def generated_room_software(rooms):
     """
     base = {"Microsoft Office", "Python", "Oracle VirtualBox"}
     all_names = list(SOFTWARE_ID.keys())
+    rooms = [r for r in rooms if r.get("loai_phong", "Lab") == "Lab"]
     installed = {r["ma_phong"]: set() for r in rooms}
 
     for r in rooms:
@@ -300,7 +304,12 @@ def generated_exam_schedule(students, subjects, rooms, room_software, subject_so
     for link in subject_software:
         req_by_subject.setdefault(link["ma_mon"], set()).add(link["ma_pm"])
     active_rooms = [r for r in rooms if r["tinh_trang"] == "Working"]
-    subject_codes = [s["ma_mon"] for s in subjects]
+    subject_of = {s["ma_mon"]: s for s in subjects}
+    subject_codes = list(subject_of)
+    conflicts = defaultdict(set)
+    for group in overlap_groups(slots):
+        for key in group:
+            conflicts[key].update(group)
 
     if enrolled is None:
         enrolled = build_enrollment(students, subject_codes, min_subjects, max_subjects)
@@ -323,19 +332,24 @@ def generated_exam_schedule(students, subjects, rooms, room_software, subject_so
         pending = [sv for sv in enrolled[code] if (sv, code) not in seated]
         random.shuffle(pending)
 
+        eligible = [room for room in active_rooms
+                    if compatible(subject_of[code], room, req_by_subject.get(code, set()),
+                                  sw_by_room.get(room["ma_phong"], set()))]
+        duration = 60 * subject_of[code]["thoi_luong_phut"]
+        long_enough = [sl for sl in slots
+                       if seconds(sl["gio_ket_thuc"]) - seconds(sl["gio_bat_dau"]) >= duration]
         while pending:
-            candidates = [(r, sl) for r in active_rooms
-                          if req_by_subject.get(code, set()) <= sw_by_room.get(r["ma_phong"], set())
-                          for sl in slots if (r["ma_phong"], sl["ma_khung"]) not in busy_rooms]
+            candidates = [(r, sl) for r in eligible for sl in long_enough
+                          if all((r["ma_phong"], key) not in busy_rooms for key in conflicts[sl["ma_khung"]])]
             random.shuffle(candidates)
 
             placed = False
             for room, slot in candidates:
-                free = [s for s in pending if slot["ma_khung"] not in busy_students.get(s, set())]
+                free = [s for s in pending if conflicts[slot["ma_khung"]].isdisjoint(busy_students.get(s, ()))]
                 if len(free) < min(10, len(pending)):  # avoid near-empty sessions
                     continue
 
-                group = free[:room["suc_chua"]]
+                group = free[:exam_capacity(room)]
                 ma_lich = max((x["ma_lich"] for x in sessions), default=0) + 1
                 sessions.append({"ma_lich": ma_lich, "ma_mon": code,
                                  "ma_phong": room["ma_phong"], "ma_khung": slot["ma_khung"]})
@@ -383,7 +397,7 @@ def rebalance_sessions(sessions, registrations, rooms):
     first, which can leave a 1-3 student remainder room. Re-split the students of each (subject, slot)
     over its rooms proportionally to capacity. Returns renumbered (sessions, registrations).
     """
-    cap = {r["ma_phong"]: r["suc_chua"] for r in rooms}
+    cap = {r["ma_phong"]: exam_capacity(r) for r in rooms}
     regs_of = defaultdict(list)
     for r in registrations:
         regs_of[r["ma_lich"]].append(r)
@@ -481,9 +495,9 @@ def insert_students(connection, data_list):
 
 def insert_rooms(connection, data_list):
     cursor = connection.cursor()
-    sql = """INSERT INTO phong_may (ma_phong, ten_phong, toa_nha, tang, suc_chua, he_dieu_hanh, tinh_trang)
-             VALUES (%s, %s, %s, %s, %s, %s, %s)"""
-    values = [(d['ma_phong'], d['ten_phong'], d['toa_nha'], d['tang'], d['suc_chua'], d['he_dieu_hanh'], d['tinh_trang']) for d in data_list]
+    sql = """INSERT INTO phong_may (ma_phong, ten_phong, toa_nha, tang, suc_chua, he_dieu_hanh, tinh_trang, loai_phong)
+             VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"""
+    values = [(d['ma_phong'], d['ten_phong'], d['toa_nha'], d['tang'], d['suc_chua'], d['he_dieu_hanh'], d['tinh_trang'], d.get('loai_phong', 'Lab')) for d in data_list]
     cursor.executemany(sql, values)
 
 
@@ -581,8 +595,9 @@ def generate_all(connection, n_students, n_subjects, n_rooms, n_days, seed=None,
         # Phase 0: generate master and input data only.
         raw_software = generated_software()
         raw_students = generated_students(n_students)
-        raw_rooms = generated_rooms(n_rooms)
         raw_subjects = generated_subjects(n_subjects)
+        has_paper = any(s["hinh_thuc"] == "Paper" for s in raw_subjects)
+        raw_rooms = generated_rooms(n_rooms, max(1, n_rooms // 4) if has_paper and n_rooms > 1 else 0)
         raw_slots = generated_time_slots(n_days)
         raw_room_sw = generated_room_software(raw_rooms)
         raw_subject_sw = generated_subject_software(raw_subjects)
@@ -627,7 +642,7 @@ def main():
 
     amt_of_students = int(input("Number of students: "))
     amt_of_subjects = int(input("Number of exam subjects: "))
-    amt_of_rooms = int(input("Number of computer rooms: "))
+    amt_of_rooms = int(input("Number of exam rooms: "))
     cnt_exam_days = int(input("Number of exam days: "))
 
     connection = get_master_connection()

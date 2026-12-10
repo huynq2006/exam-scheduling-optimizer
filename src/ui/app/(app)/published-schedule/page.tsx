@@ -97,6 +97,7 @@ export default function SolutionPage() {
           caThi: slot?.caThi ?? 0,
           gioBd: slot?.gioBd ?? "",
           gioKt: slot?.gioKt ?? "",
+          paper: subject?.hinhThuc === "Paper",
           tenMon: subject?.tenMon ?? s.maMon,
           sucChua: room?.sucChua ?? 0,
           toaNha: room?.toaNha ?? "",
@@ -334,6 +335,7 @@ export default function SolutionPage() {
                         toaNha: s.toaNha,
                         tang: s.tang,
                         sucChua: s.sucChua,
+                        paper: s.paper,
                       })
                     }
                     className={cn(
@@ -367,6 +369,7 @@ export default function SolutionPage() {
                     <td className="whitespace-nowrap text-right tabular-nums">
                       <span className="font-medium">{s.soSv}</span>
                       <span className="text-ink-400">/{s.sucChua}</span>
+                      {free < 0 && <span className="ml-1 text-rose-700">Vượt {-free} chỗ</span>}
                       {free > 0 ? (
                         <span className="ml-1 text-[11px] text-ink-400">· {free} trống</span>
                       ) : null}

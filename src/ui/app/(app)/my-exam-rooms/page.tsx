@@ -4,8 +4,9 @@ import { useMemo } from "react";
 import { Building2, CalendarX2, MonitorCog, Package } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { useStudentSchedule } from "@/lib/student";
-import { formatDate, weekdayOf } from "@/lib/utils";
-import { caWithTime, softwarePlain } from "@/lib/labels";
+import { softwarePlain } from "@/lib/labels";
+import type { StudentExam } from "@/lib/types";
+import { StudentExamList } from "@/components/student-exam-list";
 import {
   Badge,
   Button,
@@ -13,7 +14,6 @@ import {
   CardHeader,
   EmptyState,
   PageHeader,
-  Table,
 } from "@/components/ui";
 
 interface RoomGroup {
@@ -24,16 +24,7 @@ interface RoomGroup {
   sucChua: number;
   heDieuHanh: string;
   phanMem: string[];
-  exams: {
-    maLich: number;
-    maMon: string;
-    tenMon: string;
-    ngayThi: string;
-    caThi: number;
-    gioBd: string;
-    gioKt: string;
-    soMay: number;
-  }[];
+  exams: StudentExam[];
 }
 
 export default function MyRoomsPage() {
@@ -59,23 +50,14 @@ export default function MyRoomsPage() {
         };
         map.set(e.maPhong, g);
       }
-      g.exams.push({
-        maLich: e.maLich,
-        maMon: e.maMon,
-        tenMon: e.tenMon,
-        ngayThi: e.ngayThi,
-        caThi: e.caThi,
-        gioBd: e.gioBd,
-        gioKt: e.gioKt,
-        soMay: e.soMay,
-      });
+      g.exams.push(e);
     }
 
     return Array.from(map.values())
       .map((g) => ({
         ...g,
         exams: g.exams.sort(
-          (a, b) => a.ngayThi.localeCompare(b.ngayThi) || a.caThi - b.caThi,
+          (a, b) => a.ngayThi.localeCompare(b.ngayThi) || a.gioBd.localeCompare(b.gioBd),
         ),
       }))
       .sort((a, b) => a.maPhong.localeCompare(b.maPhong));
@@ -120,7 +102,7 @@ export default function MyRoomsPage() {
         <Card>
           <EmptyState
             title="Chưa có phòng thi nào"
-            desc="Phòng máy sẽ hiện ở đây khi lịch thi của bạn được công bố."
+            desc="Phòng thi sẽ hiện ở đây khi lịch thi của bạn được công bố."
             icon={<CalendarX2 className="h-6 w-6" />}
           />
         </Card>
@@ -133,7 +115,7 @@ export default function MyRoomsPage() {
       <PageHeader
         eyebrow="Tra cứu"
         title="Phòng thi của tôi"
-        desc="Xem vị trí phòng, số máy và phần mềm đã cài."
+        desc="Xem địa điểm và chỗ ngồi của từng môn thi."
       />
 
       <div className="space-y-4">
@@ -154,7 +136,7 @@ export default function MyRoomsPage() {
                       <Building2 className="h-3.5 w-3.5 text-ink-300" />
                       Nhà {g.toaNha}, tầng {g.tang}
                     </span>
-                    <span>{g.sucChua} máy</span>
+                    <span>{g.sucChua} chỗ thi</span>
                     <span>{g.heDieuHanh}</span>
                   </p>
                 </div>
@@ -162,43 +144,13 @@ export default function MyRoomsPage() {
               <Badge tone="neutral">{g.exams.length} ca thi</Badge>
             </div>
 
-            <div className="px-5 pb-3">
-              <p className="flex items-start gap-1.5 text-[12px] leading-relaxed text-ink-500">
-                <Package className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-300" />
-                <span>Phần mềm có sẵn trên máy: {softwarePlain(g.phanMem)}</span>
-              </p>
+            <div className="border-y border-ink-100">
+              <StudentExamList exams={g.exams} showRoom={false} />
             </div>
-
-            <Table>
-              <thead>
-                <tr>
-                  <th>Ngày &amp; ca thi</th>
-                  <th>Học phần</th>
-                  <th className="text-center">Máy số</th>
-                </tr>
-              </thead>
-              <tbody>
-                {g.exams.map((e) => (
-                  <tr key={e.maLich}>
-                    <td className="whitespace-nowrap">
-                      <span className="font-medium text-ink-800">
-                        {weekdayOf(e.ngayThi)}, {formatDate(e.ngayThi)}
-                      </span>
-                      <span className="ml-1.5 text-[11.5px] text-ink-400">
-                        {caWithTime(e.caThi, e.gioBd, e.gioKt)}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap">
-                      <span className="font-medium text-ink-800">{e.tenMon}</span>
-                      <span className="ml-1.5 font-mono text-[11.5px] text-ink-400">{e.maMon}</span>
-                    </td>
-                    <td className="text-center tabular-nums">
-                      <Badge tone="info">{e.soMay}</Badge>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
+            {g.exams[0].hinhThuc !== "Paper" && <p className="flex items-start gap-1.5 px-4 py-3 text-xs leading-relaxed text-ink-500 sm:px-5">
+              <Package className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-400" />
+              <span>Phần mềm: {softwarePlain(g.phanMem)}</span>
+            </p>}
           </Card>
         ))}
       </div>
@@ -206,7 +158,7 @@ export default function MyRoomsPage() {
       <Card className="mt-4">
         <CardHeader
           title="Trước khi vào thi"
-          desc="Ngồi đúng số máy đã phân. Nếu máy gặp sự cố, báo giám thị."
+          desc="Kiểm tra mã phòng và ngồi đúng số ghế hoặc số máy ghi trên lịch."
         />
       </Card>
     </>

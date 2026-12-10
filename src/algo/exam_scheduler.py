@@ -3,7 +3,7 @@ CP-SAT exam scheduler - drop-in replacement for the greedy `generated_exam_sched
 
 Model (see dac_ta_toan_hoc): x[c,r,t], y[c,t], w[r], p[g,d]
 Differences from the demo xep_lich_thi.py:
-  * f[c,r] is "room has every software the subject needs" (not a machine/non-machine flag)
+  * f[c,r] checks room type and, for computer exams, required software
   * a subject may be split over several rooms in the same slot (sum K_r * x >= n_c * y)
   * a student group = a distinct set of enrolled subjects (identical sets share constraints)
   * skip[c] slack makes the model always feasible; skipped subjects are reported as unscheduled
@@ -14,7 +14,6 @@ Differences from the demo xep_lich_thi.py:
 
 Pure Python: it does NOT touch the database. Put it in src/algo/exam_scheduler.py.
 """
-import math
 import random
 from collections import defaultdict
 
@@ -22,13 +21,7 @@ from collections import defaultdict
 from ortools.sat.python import cp_model
 
 
-def _minutes(t):
-    return t.hour * 60 + t.minute  # works for datetime.time
-
-
-def _timedelta_minutes(t):
-    # PyMySQL returns TIME columns as timedelta; generator uses datetime.time
-    return int(t.total_seconds() // 60) if hasattr(t, "total_seconds") else _minutes(t)
+from src.algo.exam_rules import compatible, exam_capacity, overlap_groups, seconds
 
 
 def build_enrollment(students, subjects, min_subjects=3, max_subjects=5):
@@ -47,7 +40,7 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
                     alpha=1, beta=3, gamma=1, skip_penalty=1000,
                     time_limit=30, seed=42, workers=8,
                     working_status="Working", random_scores=True,
-                    split_subjects=True, max_part_size=None):
+                    split_subjects=True, max_part_size=None, same_slot=(), blocked=None):
     """
     Returns (sessions, registrations, unscheduled, stats) - the first three have exactly the
     shape of the greedy scheduler, so insert_sessions / insert_registrations stay unchanged.
@@ -66,11 +59,11 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
 
     active = [r for r in rooms if r["tinh_trang"] == working_status]
     R = [r["ma_phong"] for r in active]
-    K = {r["ma_phong"]: r["suc_chua"] for r in active}
+    K = {r["ma_phong"]: exam_capacity(r) for r in active}
 
     T = [sl["ma_khung"] for sl in slots]
     slot_day = {sl["ma_khung"]: sl["ngay_thi"] for sl in slots}
-    slot_len = {sl["ma_khung"]: _timedelta_minutes(sl["gio_ket_thuc"]) - _timedelta_minutes(sl["gio_bat_dau"])
+    slot_len = {sl["ma_khung"]: (seconds(sl["gio_ket_thuc"]) - seconds(sl["gio_bat_dau"])) / 60
                 for sl in slots}
     days = sorted(set(slot_day.values()))
 
@@ -81,36 +74,35 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
     for link in subject_software:
         sw_need[link["ma_mon"]].add(link["ma_pm"])
 
+    eligible_rooms = {s["ma_mon"]: {r["ma_phong"] for r in active
+                                    if compatible(s, r, sw_need[s["ma_mon"]], sw_room[r["ma_phong"]])}
+                      for s in subjects}
+
     # Split only when all compatible rooms together cannot seat the subject in one slot.
     parent = {c: c for c in C}                       # unit id -> original ma_mon
     if split_subjects:
         lop_of = {s.get("ma_sv"): s.get("lop", "") for s in students}
         units, unit_enrolled = [], {}
         for c in C:
-            eligible = [r for r in R if sw_need[c] <= sw_room[r]]
+            eligible = eligible_rooms[c]
             cap = min(max_part_size, sum(K[r] for r in eligible)) if max_part_size else sum(K[r] for r in eligible)
-            if cap <= 0 or n[c] <= cap:              # fits (or can never be placed): keep as is
+            if c in same_slot or cap <= 0 or n[c] <= cap:              # fits (or can never be placed): keep as is
                 units.append(c)
                 unit_enrolled[c] = enrolled[c]
                 continue
-            k = math.ceil(n[c] / cap)
-            size = math.ceil(n[c] / k)
             ordered = sorted(enrolled[c], key=lambda sv: (lop_of.get(sv, ""), sv))
-            for i in range(k):
-                chunk = ordered[i * size:(i + 1) * size]
-                if not chunk:
-                    continue
-                uid = f"{c}#{i + 1}"
+            for part, start in enumerate(range(0, n[c], cap), start=1):
+                chunk = ordered[start:start + cap]
+                uid = f"{c}#{part}"
                 units.append(uid)
                 unit_enrolled[uid] = chunk
                 parent[uid] = c
-                sw_need[uid] = sw_need[c]
                 duration[uid] = duration[c]
         C, enrolled = units, unit_enrolled
         n = {c: len(enrolled[c]) for c in C}
 
-    # f[c,r]: room has all software the subject needs
-    f = {(c, r): sw_need[c] <= sw_room[r] for c in C for r in R}
+    # Use the original subject requirements for every part.
+    f = {(c, r): r in eligible_rooms[parent[c]] for c in C for r in R}
 
     # student groups = distinct sets of enrolled subjects (weighted by how many students share them)
     subj_of = defaultdict(set)
@@ -128,7 +120,7 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
     ok_slot = {(c, t): slot_len[t] >= duration[c] for c in C for t in T}
     y = {(c, t): model.NewBoolVar(f"y_{c}_{t}") for c in C for t in T if ok_slot[c, t]}
     x = {(c, r, t): model.NewBoolVar(f"x_{c}_{r}_{t}")
-         for c in C for r in R for t in T if f[c, r] and ok_slot[c, t]}
+         for c in C for r in R for t in T if f[c, r] and ok_slot[c, t] and (r, t) not in (blocked or ())}
     w = {r: model.NewBoolVar(f"w_{r}") for r in R}
     skip = {c: model.NewBoolVar(f"skip_{c}") for c in C}
     p = {(gi, d): model.NewIntVar(0, len(C), f"p_{gi}_{d}")
@@ -154,14 +146,12 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
                         model.Add(x[c, r, t] <= y[c, t])
                 # C3 (split): total seats cover all students
                 model.Add(sum(K[r] * X(c, r, t) for r in R) >= n[c] * y[c, t])
-    # C2: one session per room and slot
-    for r in R:
-        for t in T:
-            model.Add(sum(X(c, r, t) for c in C) <= 1)
-    # C4: a student group never has two exams in the same slot
-    for cs in groups:
-        for t in T:
-            model.Add(sum(Y(c, t) for c in cs) <= 1)
+    # Reserve the whole advertised slot for both the room and its candidates.
+    for simultaneous in overlap_groups(slots):
+        for r in R:
+            model.Add(sum(X(c, r, t) for c in C for t in simultaneous) <= 1)
+        for cs in groups:
+            model.Add(sum(Y(c, t) for c in cs for t in simultaneous) <= 1)
     # C7: room opened
     for (c, r, t), var in x.items():
         model.Add(var <= w[r])
@@ -175,6 +165,10 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
     open_cost = alpha * len(T) * sum(w.values())
     split_cost = (gamma - alpha) * sum(x.values()) if x else 0
     pressure = sum(group_count[cs] * p[gi, d] for gi, cs in enumerate(groups) for d in days)
+    # A single missing registration must cost more than the entire range of secondary costs.
+    secondary_range = (abs(alpha) * len(T) * len(R) + abs(gamma - alpha) * len(x)
+                       + abs(beta) * sum(n.values()) * max(1, len(days)) * max(1, len(C)))
+    skip_penalty = max(skip_penalty, secondary_range + 1)
     model.Minimize(open_cost + split_cost + beta * pressure
                    + skip_penalty * sum(skip[c] * n[c] for c in C))
 
@@ -186,7 +180,9 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
     status_name = solver.StatusName(status)
 
     sessions, registrations, unscheduled = [], [], []
-    stats = {"status": status_name, "solve_time": solver.WallTime()}
+    shortages = {c: n[c] - sum(K[r] for r in eligible_rooms[c]) for c in same_slot if c in n
+                 and n[c] > sum(K[r] for r in eligible_rooms[c])}
+    stats = {"status": status_name, "solve_time": solver.WallTime(), "capacity_shortages": shortages}
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         for c in C:
             unscheduled.extend((sv, parent[c]) for sv in enrolled[c])
