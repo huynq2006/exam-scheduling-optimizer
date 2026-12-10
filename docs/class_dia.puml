@@ -113,7 +113,6 @@ package "PHƯƠNG ÁN VÀ LỊCH XẾP" #FFF0E7 {
   enum LoaiXungDot #FFFAF6 {
     QUA_SUC_CHUA
     TRUNG_SV
-    TRUNG_GIAM_THI
     THIEU_PHAN_MEM
   }
 }
@@ -129,11 +128,6 @@ package "DỮ LIỆU VÀ TÀI NGUYÊN" #EAF7EE {
     - hocKy: String
     - thoiLuongThi: int
     - canPhongMay: boolean
-  }
-  class GiamThi {
-    - maGT: String
-    - hoTen: String
-    + kiemTraRanh(kg: KhungGio): boolean
   }
   class KhungGio {
     - maCa: String
@@ -186,8 +180,6 @@ HocPhan "1" -- "1..*" NhomSinhVien : gồm >
 LichXep "0..*" -- "1" NhomSinhVien : được xếp >
 LichXep "0..*" -- "1" Phong : sử dụng >
 LichXep "0..*" -- "1" KhungGio : diễn ra >
-LichXep "0..*" -- "1..*" GiamThi : giám sát >
-GiamThi "0..*" -- "0..*" KhungGio : bận >
 HocPhan "0..*" -- "0..*" PhanMem : yêu cầu >
 Phong "0..*" -- "0..*" PhanMem : cài đặt >
 
