@@ -56,7 +56,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<PersistedState>;
-        setState((prev) => ({ ...prev, ...parsed }));
+        setState((prev) => ({ ...prev, ...parsed, params: {...DEFAULT_PARAMS, ...parsed.params} }));
       }
     } catch {
       /* dữ liệu hỏng thì dùng mặc định */
@@ -188,8 +188,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           roomsOpened: data.stats?.rooms_opened ?? 0,
           sessions: data.stats?.sessions ?? 0,
           unscheduledSubjects: data.stats?.unscheduled_subjects ?? 0,
-          Z1: data.stats?.Z1 ?? 0,
-          Z2: data.stats?.Z2 ?? 0,
+          dailyExcess: data.stats?.daily_excess,
+          shortRest: data.stats?.short_rest,
+          peakRooms: data.stats?.peak_rooms,
         },
         ranAt: new Date().toISOString(),
         params,

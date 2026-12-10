@@ -72,13 +72,13 @@ def main():
         enrolled=enrolled,
         same_slot=params.get("sameSlot", []),
         blocked={tuple(pair) for pair in payload.get("blocked", [])},
-        alpha=float(params.get("alpha", 1)),
-        beta=float(params.get("beta", 3)),
-        gamma=float(params.get("gamma", 1)),
+        alpha=float(params.get("dailyWeight", 10)),
+        beta=float(params.get("restWeight", 1)),
+        gamma=float(params.get("roomWeight", 3)),
         skip_penalty=float(params.get("skipPenalty", 1000)),
-        time_limit=float(params.get("timeLimit", 20)),
+        time_limit=float(params.get("timeLimit", 60)),
         seed=int(params.get("seed", 42)),
-        workers=int(params.get("workers", 8)),
+        workers=int(params.get("workers", 4)),
         random_scores=bool(payload.get("randomScores", True)),
     )
     json.dump(

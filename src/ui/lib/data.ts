@@ -29,15 +29,26 @@ export const ACCOUNTS: Account[] = [
 /* Tham số mặc định của hàm mục tiêu và bộ giải                        */
 /* ------------------------------------------------------------------ */
 
+export const SCHEDULING_PROFILES = [
+  {title: "Cân bằng", desc: "Cân nhắc lịch thi của sinh viên và số ca phòng phải tổ chức.",
+    weights: {dailyWeight: 10, restWeight: 1, roomWeight: 3}},
+  {title: "Giãn lịch sinh viên", desc: "Ưu tiên giảm ngày thi quá hai môn và những khoảng nghỉ dưới một giờ.",
+    weights: {dailyWeight: 20, restWeight: 3, roomWeight: 2}},
+  {title: "Giảm số ca phòng", desc: "Ưu tiên giảm tổng số buổi phải bố trí phòng thi.",
+    weights: {dailyWeight: 10, restWeight: 1, roomWeight: 8}},
+];
+
 export const DEFAULT_PARAMS: SolverParams = {
-  alpha: 1,
-  beta: 3,
-  gamma: 1,
-  skipPenalty: 1000,
-  timeLimit: 20,
-  seed: 42,
-  workers: 8,
+  ...SCHEDULING_PROFILES[0].weights,
+  timeLimit: 60, seed: 42, workers: 4,
 };
+
+export function profileName(params: SolverParams) {
+  const profile = SCHEDULING_PROFILES.find(({weights}) =>
+    weights.dailyWeight === params.dailyWeight && weights.restWeight === params.restWeight &&
+    weights.roomWeight === params.roomWeight);
+  return profile?.title ?? "Trọng số tùy chỉnh";
+}
 
 /* ------------------------------------------------------------------ */
 /* Ràng buộc cứng của mô hình, đánh số đúng như trong exam_scheduler.py */
@@ -59,7 +70,7 @@ export const HARD_CONSTRAINTS = [
   {
     id: "C3",
     title: "Tổng chỗ ngồi phủ hết sĩ số",
-    formula: "Σ_r K[r]·x[c,r,t] ≥ n[c]·y[c,t]",
+    formula: "Tổng chỗ của các phòng đã mở ≥ Tổng sĩ số các nhóm của môn trong ca",
     desc: "Mỗi phòng nhận tối đa 30 người. Nếu phòng chỉ có 18 chỗ thì chỉ được xếp 18 sinh viên.",
   },
   {
@@ -71,20 +82,14 @@ export const HARD_CONSTRAINTS = [
   {
     id: "C5",
     title: "Môn có ca khi và chỉ khi có phòng",
-    formula: "Σ_r x[c,r,t] ≥ y[c,t]",
+    formula: "Số phòng mở cho môn trong ca ≤ Số sinh viên của môn thi ca đó",
     desc: "Môn được coi là đã xếp chỉ khi thực sự có ít nhất một phòng nhận.",
   },
   {
-    id: "C7",
-    title: "Phòng phải được mở mới dùng được",
-    formula: "x[c,r,t] ≤ w[r]",
-    desc: "Mọi ca dùng phòng đều kéo theo biến mở phòng, và phòng đó bị tính chi phí.",
-  },
-  {
-    id: "C8",
-    title: "Áp lực lịch thi trong ngày",
-    formula: "p[g,d] ≥ Σ y[c,t] − 1",
-    desc: "Thi k ca trong một ngày bị tính k−1 lần áp lực, nhân với số sinh viên của nhóm.",
+    id: "D/L/P",
+    title: "Chất lượng lịch",
+    formula: "wD × D + wL × L + wP × P",
+    desc: "D đếm các lượt vượt hai môn/ngày. L đếm các khoảng nghỉ dưới 60 phút giữa hai ca kế tiếp của một sinh viên trong ngày. P đếm mỗi lần một phòng tổ chức thi.",
   },
   {
     id: "f[c,r]",

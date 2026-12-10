@@ -86,3 +86,33 @@ def test_common_paper_uses_one_time_or_reports_shortage(rooms_count, same_slot, 
     assert stats["capacity_shortages"].get("P", 0) == shortage
     if same_slot and seats:
         assert len({s["ma_khung"] for s in sessions}) == 1
+
+
+@pytest.mark.parametrize("common, expected", [(False, 50), (True, 0)])
+def test_two_rooms_available_in_different_slots(common, expected):
+    sessions, seats, missing, stats = schedule_cp_sat(
+        [], [subject("M")], [room("A", 30), room("B", 30)], [], [],
+        [slot(1, 8, 10), slot(2, 10, 12)], enrolled={"M": list(map(str, range(50)))},
+        blocked={("A", 1), ("B", 2)}, same_slot=["M"] if common else [],
+        workers=1, random_scores=False)
+    assert len(seats) == expected and len(missing) == 50 - expected
+    if common:
+        assert stats["capacity_shortages"] == {"M": 20}
+    else:
+        assert {(s["ma_phong"], s["ma_khung"]) for s in sessions} == {("B", 1), ("A", 2)}
+        assert sorted(Counter(s["ma_lich"] for s in seats).values()) == [20, 30]
+        assert stats["objective"] == 6
+
+
+def test_short_rest_counts_only_adjacent_exams_and_excludes_sixty_minutes():
+    periods = [dict(ma_khung=i, ngay_thi=date(2026, 12, 1),
+                    gio_bat_dau=start, gio_ket_thuc=end) for i, (start, end) in enumerate([
+                        (time(8), time(8, 15)), (time(8, 20), time(8, 35)),
+                        (time(8, 40), time(8, 55)), (time(9, 55), time(10, 10))])]
+    subjects = [dict(subject(str(i)), thoi_luong_phut=15) for i in range(4)]
+    _, seats, missing, stats = schedule_cp_sat(
+        [], subjects, [room("A", 30)], [], [], periods,
+        enrolled={s["ma_mon"]: ["SV"] for s in subjects}, workers=1, random_scores=False)
+    assert not missing and len(seats) == 4
+    assert (stats["daily_excess"], stats["short_rest"], stats["room_sessions"], stats["peak_rooms"]) == (2, 2, 4, 1)
+    assert stats["status"] == "OPTIMAL" and stats["objective"] == 34
