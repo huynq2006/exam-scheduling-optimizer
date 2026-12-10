@@ -66,12 +66,12 @@ export default function ParamsPage() {
         </p>
         <div className="grid gap-3 sm:grid-cols-3">
           {PRESETS.map((preset) => {
-            const active = JSON.stringify(preset.params) === JSON.stringify(draft);
+            const active = Object.entries(preset.params).every(([key, value]) => draft[key as keyof SolverParams] === value);
             return (
               <button
                 key={preset.id}
                 onClick={() => {
-                  setDraft(preset.params);
+                  setDraft(current => ({ ...current, ...preset.params }));
                   setSaved(false);
                 }}
                 className={

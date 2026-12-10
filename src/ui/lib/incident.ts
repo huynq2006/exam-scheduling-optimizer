@@ -41,17 +41,26 @@ export function repair(data: Dataset, seats: Seat[], incident: number, sameSlot:
     if (sameSlot.includes(old.ma_mon) && remaining.some(s => s.ma_mon === old.ma_mon && s.ma_khung !== t.maKhung)) continue;
     const busy = remaining.filter(s => overlaps(t,slots.get(s.ma_khung)!));
     if (busy.some(s => students.has(s.ma_sv))) continue;
-    const rooms = eligible.filter(r => !(r.maPhong === old.ma_phong && overlaps(t,original))
-      && !busy.some(s => s.ma_phong === r.maPhong));
-    if (rooms.reduce((sum,r) => sum + r.sucChua,0) < moved.length) continue;
+    const rooms = eligible.flatMap(room => {
+      if (room.maPhong === old.ma_phong && overlaps(t, original)) return [];
+      const occupants = busy.filter(s => s.ma_phong === room.maPhong);
+      if (occupants.some(s => s.ma_mon !== old.ma_mon || s.ma_khung !== t.maKhung)) return [];
+      const used = new Set(occupants.map(s => s.so_may));
+      const free = Array.from({length: room.sucChua}, (_, i) => i + 1).filter(n => !used.has(n));
+      // Historical seat numbers can exceed today's exam limit.
+      const available = free.slice(0, Math.max(0, room.sucChua - occupants.length));
+      return [{room, available, session: occupants[0]?.ma_lich}];
+    }).sort((a,b) => Number(b.session !== undefined) - Number(a.session !== undefined));
+    if (rooms.reduce((sum, r) => sum + r.available.length, 0) < moved.length) continue;
     const result = [...remaining];
-    let id = Math.max(...seats.map(s => s.ma_lich));
+    let nextId = seats.reduce((max, s) => Math.max(max, s.ma_lich), 0);
     let offset = 0;
-    for (const room of rooms) {
+    for (const {room, available, session} of rooms) {
       if (offset === moved.length) break;
-      id++;
-      const group = moved.slice(offset,offset + room.sucChua);
-      group.forEach((s,i) => result.push({...s, ma_lich:id, ma_phong:room.maPhong, ma_khung:t.maKhung, so_may:i+1}));
+      if (!available.length) continue;
+      const id = session ?? ++nextId;
+      const group = moved.slice(offset, offset + available.length);
+      group.forEach((s,i) => result.push({...s, ma_lich:id, ma_phong:room.maPhong, ma_khung:t.maKhung, so_may:available[i]}));
       offset += group.length;
     }
     return result;
