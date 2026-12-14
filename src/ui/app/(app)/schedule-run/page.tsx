@@ -9,6 +9,7 @@ import { checkExams } from "@/lib/check-exams";
 import { SCHEDULING_PROFILES, profileName } from "@/lib/data";
 import { formatDateTime, HINH_THUC_LABEL } from "@/lib/utils";
 import { statusOf } from "@/lib/labels";
+import { performanceScores } from "@/lib/performance";
 import type { SolverParams } from "@/lib/types";
 import {
   Button,
@@ -21,6 +22,16 @@ import {
   inputClass,
   selectClass,
 } from "@/components/ui";
+
+const VIOLATION_LABELS: Record<string, string> = {
+  vuot_suc_chua: "Vượt sức chứa phòng",
+  thieu_phan_mem: "Thiếu phần mềm phòng thi",
+  phong_bao_tri: "Dùng phòng đang bảo trì",
+  sai_loai_phong: "Sai loại phòng thi (giấy/máy)",
+  phong_trung_gio: "Phòng trùng khung giờ",
+  sv_trung_khung: "Sinh viên trùng khung giờ",
+  so_may_ngoai_phong: "Số máy ngoài sức chứa",
+};
 
 export default function CreatePlan() {
   const data = useDataset();
@@ -52,6 +63,12 @@ export default function CreatePlan() {
   );
   const examDays = new Set(data.slots.map((s) => s.ngayThi)).size;
   const scheduledSubjects = new Set(result?.sessions.map((s) => s.maMon)).size;
+  const comparisonPerf = result?.comparison
+    ? performanceScores(
+        result.comparison.cp_sat as unknown as Record<string, unknown>,
+        result.comparison.ga as unknown as Record<string, unknown>,
+      )
+    : null;
   const dirty = JSON.stringify(draft) !== JSON.stringify(params);
   function update<K extends keyof SolverParams>(key: K, value: SolverParams[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -547,15 +564,20 @@ export default function CreatePlan() {
               Kết quả tối ưu
             </summary>
             <dl className="mt-2.5 grid gap-x-6 gap-y-1.5 text-[11.5px] sm:grid-cols-2">
-              {[
+              {([
                 ["Trạng thái bộ giải", result.stats.status],
-                ["Giá trị hàm mục tiêu", result.stats.objective.toFixed(1)],
-                ["Cận dưới", result.stats.bestBound.toFixed(1)],
+                [
+                  result.comparison ? "Chi phí chung" : "Giá trị hàm mục tiêu",
+                  result.stats.objective.toFixed(1),
+                ],
+                ...(result.comparison
+                  ? []
+                  : [["Cận dưới", result.stats.bestBound.toFixed(1)] as [string, string]]),
                 ["Lượt vượt hai môn/ngày", String(result.stats.dailyExcess ?? "—")],
                 ["Khoảng nghỉ dưới 60 phút", String(result.stats.shortRest ?? "—")],
                 ["Số phòng lúc cao điểm", String(result.stats.peakRooms ?? "—")],
                 ["Số lượt sử dụng phòng", String(result.stats.sessions)],
-              ].map(([k, v]) => (
+              ] as [string, string][]).map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-3">
                   <dt className="text-ink-400">{k}</dt>
                   <dd className="tabular-nums font-medium text-ink-700">{v}</dd>
@@ -563,6 +585,94 @@ export default function CreatePlan() {
               ))}
             </dl>
           </details>
+
+          {result.comparison ? (
+            <Card className="mt-3">
+              <CardHeader
+                title="Hiệu năng hai thuật toán"
+                desc={`Cùng dữ liệu, cùng hàm mục tiêu · chương trình chọn: ${result.comparison.verdict}`}
+              />
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full min-w-[520px] border-collapse text-[12.5px]">
+                  <thead>
+                    <tr className="border-b border-ink-200 text-left text-[11.5px] uppercase tracking-wide text-ink-400">
+                      <th className="py-2 pr-3 font-medium">Tiêu chí</th>
+                      <th className="py-2 pr-3 font-medium">CP-SAT</th>
+                      <th className="py-2 font-medium">GA</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      ...(comparisonPerf
+                        ? [[
+                            "Điểm hiệu suất tổng hợp",
+                            comparisonPerf.cp.score ?? "—",
+                            comparisonPerf.ga.score ?? "—",
+                          ]]
+                        : []),
+                      ["Trạng thái", result.comparison.cp_sat.status, result.comparison.ga.status],
+                      ["Lượt đăng ký", result.comparison.instance.enrollments, result.comparison.instance.enrollments],
+                      ["Lượt đã xếp", result.comparison.cp_sat.registrations, result.comparison.ga.registrations],
+                      ["Lượt chưa xếp", result.comparison.cp_sat.unscheduled, result.comparison.ga.unscheduled],
+                      ["Vi phạm ràng buộc", result.comparison.cp_sat.total_violations, result.comparison.ga.total_violations],
+                      ["Vượt hai môn/ngày", result.comparison.cp_sat.daily_excess, result.comparison.ga.daily_excess],
+                      ["Nghỉ dưới 60 phút", result.comparison.cp_sat.short_rest, result.comparison.ga.short_rest],
+                      ["Ca phòng", result.comparison.cp_sat.room_sessions, result.comparison.ga.room_sessions],
+                      ["Phòng cao điểm", result.comparison.cp_sat.peak_rooms, result.comparison.ga.peak_rooms],
+                      ["Thời gian chạy (giây)", result.comparison.cp_sat.wall_time, result.comparison.ga.wall_time],
+                      ["Hàm mục tiêu", result.comparison.cp_sat.cost ?? result.comparison.cp_sat.objective ?? "—", result.comparison.ga.cost ?? result.comparison.ga.objective ?? "—"],
+                      ["Khả thi", result.comparison.cp_sat.feasible ? "Đạt" : "Không", result.comparison.ga.feasible ? "Đạt" : "Không"],
+                    ].map(([label, cp, ga]) => (
+                      <tr key={String(label)} className="border-b border-ink-100 last:border-0">
+                        <td className="py-2 pr-3 text-ink-600">{label}</td>
+                        <td className="py-2 pr-3 tabular-nums font-semibold text-ink-800">{cp}</td>
+                        <td className="py-2 tabular-nums font-semibold text-ink-800">{ga}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {(() => {
+                const cp = result.comparison.cp_sat.violations ?? {};
+                const ga = result.comparison.ga.violations ?? {};
+                const keys = [...new Set([...Object.keys(cp), ...Object.keys(ga)])];
+                if (!keys.length) return null;
+                return (
+                  <div className="mt-3 overflow-x-auto border-t border-ink-100 pt-3">
+                    <p className="mb-2 text-[12px] font-medium text-ink-700">Vi phạm theo loại</p>
+                    <table className="w-full min-w-[420px] border-collapse text-[12px]">
+                      <thead>
+                        <tr className="border-b border-ink-200 text-left text-[11px] uppercase tracking-wide text-ink-400">
+                          <th className="py-2 pr-3 font-medium">Loại</th>
+                          <th className="py-2 pr-3 font-medium">CP-SAT</th>
+                          <th className="py-2 font-medium">GA</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {keys.map((key) => (
+                          <tr key={key} className="border-b border-ink-100 last:border-0">
+                            <td className="py-2 pr-3 text-ink-600">{VIOLATION_LABELS[key] ?? key}</td>
+                            <td className="py-2 pr-3 tabular-nums font-semibold text-ink-800">{cp[key] ?? 0}</td>
+                            <td className={`py-2 tabular-nums font-semibold ${(ga[key] ?? 0) > 0 ? "text-rose-700" : "text-ink-800"}`}>
+                              {ga[key] ?? 0}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
+
+              {result.comparison.cp_sat.feasible === false || result.comparison.ga.feasible === false ? (
+                <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[11.5px] leading-relaxed text-amber-800">
+                  Phương án có vi phạm ràng buộc cứng <strong>không dùng được</strong>, kể cả khi hàm mục tiêu
+                  thấp hơn. Kiểm tra cột &ldquo;Vi phạm ràng buộc&rdquo; và bảng vi phạm theo loại.
+                </p>
+              ) : null}
+            </Card>
+          ) : null}
         </div>
       ) : null}
     </>

@@ -141,6 +141,7 @@ interface CompareRow {
   wall_time: number;
   solver_time: number;
   objective: number | null;
+  cost?: number | null;
   best_bound: number | null;
   sessions: number;
   rooms_opened: number;
@@ -174,7 +175,7 @@ function toStats(row: CompareRow, algorithm: string) {
   return {
     status: row.status,
     solve_time: row.solver_time,
-    objective: row.objective ?? 0,
+    objective: row.cost ?? row.objective ?? 0,
     best_bound: row.best_bound ?? 0,
     rooms_opened: row.rooms_opened,
     sessions: row.sessions,
@@ -248,11 +249,20 @@ async function solveBoth(
       );
     }
 
-    const winner = candidates.reduce((best, row) =>
-      (row.objective ?? Number.MAX_SAFE_INTEGER) < (best.objective ?? Number.MAX_SAFE_INTEGER)
-        ? row
-        : best,
-    );
+    // Cùng thứ tự ưu tiên với compare_cli: ít chỗ chưa xếp → ít vi phạm → mục tiêu thấp.
+    const rank = (row: CompareRow) => [
+      row.unscheduled ?? 0,
+      row.total_violations ?? 0,
+      row.cost ?? row.objective ?? Number.MAX_SAFE_INTEGER,
+    ];
+    const winner = candidates.reduce((best, row) => {
+      const a = rank(row);
+      const b = rank(best);
+      for (let i = 0; i < a.length; i += 1) {
+        if (a[i] !== b[i]) return a[i] < b[i] ? row : best;
+      }
+      return best;
+    });
     const winnerLabel = winner.algorithm === "GA" ? "GA" : "CP-SAT";
     return persistBoth(parsed, winner, winnerLabel, slots, label, params);
   }

@@ -298,11 +298,19 @@ Xem [`03-ga-va-doi-chung`](./excalidraw/03-ga-va-doi-chung.excalidraw).
 
 `compare_cli.py` chạy CP-SAT và GA trong hai tiến trình (`ProcessPoolExecutor`) trên **cùng dữ liệu,
 cùng seed, cùng ngân sách thời gian**. Mỗi kết quả được đưa qua `validator.py` — bộ kiểm tra độc lập,
-không tin lời bộ giải — tính 5 nhóm vi phạm (`vuot_suc_chua`, `thieu_phan_mem`, `phong_bao_tri`,
-`sv_trung_khung`, `so_may_ngoai_phong`) và các chỉ số chất lượng.
+không tin lời bộ giải — tính 7 nhóm vi phạm (`vuot_suc_chua`, `thieu_phan_mem`, `phong_bao_tri`,
+`sai_loai_phong`, `phong_trung_gio`, `sv_trung_khung`, `so_may_ngoai_phong`) và các chỉ số chất lượng.
 
-`verdict` so **lexicographic** theo `(unscheduled, total_violations, objective)` — thấp hơn là tốt hơn;
-bằng nhau cả ba thì `HÒA`. Nhờ vậy bên vi phạm ràng buộc không thể "thắng" bằng mục tiêu đẹp.
+`verdict` so **lexicographic** theo `(unscheduled, total_violations, cost)` — thấp hơn là tốt hơn;
+bằng nhau cả ba thì `HÒA`. `cost` tính cùng một công thức cho cả hai bộ giải:
+`α·daily_excess + β·short_rest + γ·room_sessions + skipPenalty·|unscheduled|`. Không so `objective`
+nội bộ vì CP-SAT cộng big-M cho chỗ bỏ nên khác thang với GA. Nhờ vậy bên vi phạm ràng buộc không
+thể "thắng" bằng chi phí đẹp.
+
+Ngoài verdict, `performance_index.py` tính **điểm hiệu suất tổng hợp 0–100** trên cùng một seed:
+mỗi tiêu chí chuẩn hoá theo cặp (bên tốt hơn = 100, bên còn lại theo tỉ lệ), trọng số
+**độ phủ 35% · vi phạm 30% · chất lượng lịch 25% · tốc độ 10%**. Điểm được gắn vào từng dòng kết quả,
+hiển thị ở trang Đối chứng thuật toán và trong báo cáo HTML.
 
 ### 5.3. Lưu và xem lại
 

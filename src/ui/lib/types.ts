@@ -147,11 +147,50 @@ export interface SolveStats {
   algorithm?: string;
 }
 
+export interface ComparisonSide {
+  algorithm: string;
+  status: string;
+  wall_time: number;
+  solver_time: number;
+  objective: number | null;
+  cost: number | null;
+  quality_cost?: number | null;
+  performance?: { score: number | null; components: Record<string, number | null> };
+  best_bound: number | null;
+  sessions: number;
+  rooms_opened: number;
+  registrations: number;
+  unscheduled: number;
+  daily_excess: number;
+  short_rest: number;
+  room_sessions: number;
+  peak_rooms: number;
+  total_violations: number;
+  feasible: boolean;
+  violations: Record<string, number>;
+}
+
+export interface SolveComparison {
+  verdict: string;
+  parallelWall?: number;
+  instance: {
+    students: number;
+    subjects: number;
+    rooms: number;
+    slots: number;
+    enrollments: number;
+    seats: number;
+  };
+  cp_sat: ComparisonSide;
+  ga: ComparisonSide;
+}
+
 export interface SolveResult {
   sessions: SolveSession[];
   registrations: SolveRegistration[];
   unscheduled: { maSv: string; maMon: string }[];
   stats: SolveStats;
+  comparison?: SolveComparison;
   slotSnapshot: Slot[];
   ranAt: string;
   params: SolverParams;

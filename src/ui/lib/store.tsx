@@ -186,7 +186,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         stats: {
           status: data.stats?.status ?? "UNKNOWN",
           solveTime: data.stats?.solve_time ?? 0,
-          objective: data.stats?.objective ?? 0,
+          objective: data.stats?.cost ?? data.stats?.objective ?? 0,
           bestBound: data.stats?.best_bound ?? 0,
           roomsOpened: data.stats?.rooms_opened ?? 0,
           sessions: data.stats?.sessions ?? 0,
@@ -198,6 +198,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         },
         ranAt: new Date().toISOString(),
         params,
+        comparison: data.comparison ?? undefined,
       };
 
       setState((prev) => ({ ...prev, result }));

@@ -19,7 +19,8 @@ const CLI = path.join(PROJECT_ROOT, "scripts", "render_report.py");
 const MAX_ROWS = 400;
 
 const ROW_KEYS = [
-  "seed", "algorithm", "status", "wall_time", "solver_time", "objective", "best_bound",
+  "seed", "algorithm", "status", "wall_time", "solver_time", "objective", "cost",
+  "quality_cost", "performance", "best_bound",
   "gap_pct", "generations", "population", "trace", "sessions", "rooms_opened",
   "registrations", "unscheduled", "subjects_scheduled", "slots_used", "subjects_total",
   "enrollments_total", "coverage_pct", "daily_excess", "short_rest", "room_sessions",
@@ -37,11 +38,17 @@ interface ReportBody {
 }
 
 function toNumber(value: unknown, fallback = 0): number {
+  // Số(null) === 0, nên phải chặn null/undefined trước khi ép kiểu để fallback có tác dụng.
+  if (value === null || value === undefined || value === "") return fallback;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function sanitizeRow(raw: Record<string, unknown>, instance: Record<string, number>) {
+function sanitizeRow(
+  raw: Record<string, unknown>,
+  instance: Record<string, number>,
+  params: { alpha: number; beta: number; gamma: number; skipPenalty: number },
+) {
   const row: Record<string, unknown> = {};
   for (const key of ROW_KEYS) {
     if (key === "trace") {
@@ -58,6 +65,15 @@ function sanitizeRow(raw: Record<string, unknown>, instance: Record<string, numb
     row.coverage_pct,
     instance.enrollments > 0 ? (toNumber(row.registrations) / instance.enrollments) * 100 : 0,
   );
+  // Kết quả cũ chưa có cost: tính lại bằng đúng công thức chung (không dùng objective
+  // nội bộ của CP-SAT vì đã cộng big-M).
+  if (row.cost === null || row.cost === undefined) {
+    row.cost =
+      params.alpha * toNumber(row.daily_excess) +
+      params.beta * toNumber(row.short_rest) +
+      params.gamma * toNumber(row.room_sessions) +
+      params.skipPenalty * toNumber(row.unscheduled);
+  }
   return row;
 }
 
@@ -119,7 +135,7 @@ export async function POST(request: Request) {
     workers: toNumber(rawParams.workers, 4),
   };
 
-  const rows = body.results.map((row) => sanitizeRow(row, instance));
+  const rows = body.results.map((row) => sanitizeRow(row, instance, params));
   const report = {
     title: typeof body.title === "string" ? body.title.slice(0, 200) : undefined,
     generated_at: new Date().toLocaleString("vi-VN"),

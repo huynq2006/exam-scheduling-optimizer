@@ -80,7 +80,7 @@ def print_summary(report):
     print("-" * 78)
     for metric in agg["metrics"]:
         if metric["key"] not in {
-            "objective", "wall_time", "unscheduled", "coverage_pct",
+            "cost", "objective", "wall_time", "unscheduled", "coverage_pct",
             "daily_excess", "short_rest", "room_sessions", "peak_rooms", "total_violations",
         }:
             continue
@@ -90,6 +90,14 @@ def print_summary(report):
         ga_text = "—" if not ga else _fmt(ga["mean"], metric["decimals"])
         print(f"{metric['label']:38}{cp_text:>16}{ga_text:>16}{metric['winner']:>8}")
     print("-" * 78)
+    perf = report["aggregate"].get("performance") or {}
+    if perf.get("cp", {}).get("score") is not None:
+        print(f"{'Điểm hiệu suất tổng hợp (0-100)':38}"
+              f"{perf['cp']['score']:>16.1f}{perf['ga']['score']:>16.1f}"
+              f"{('CP-SAT' if perf['cp']['score'] > perf['ga']['score'] else 'GA' if perf['ga']['score'] > perf['cp']['score'] else 'Hòa'):>8}")
+        wins = perf.get("wins") or {}
+        print(f"  Thắng theo điểm: CP-SAT {wins.get('CP-SAT', 0)} · "
+              f"GA {wins.get('GA', 0)} · Hòa {wins.get('Hòa', 0)}")
     print(f"Thời gian bộ giải cộng dồn {report['timing']['solver_wall_sum']:.1f}s, "
           f"thời gian thực tế {report['timing']['wall_total']:.1f}s với "
           f"{report['timing']['jobs']} tiến trình "

@@ -30,6 +30,21 @@ def evaluate(sessions, registrations, subjects, rooms, room_software, subject_so
     """
     room_cap = {r["ma_phong"]: int(r["suc_chua"]) for r in rooms}
     room_state = {r["ma_phong"]: r.get("tinh_trang", "Working") for r in rooms}
+    room_type = {r["ma_phong"]: r.get("loai_phong", "Lab") for r in rooms}
+    subject_type = {s["ma_mon"]: s.get("hinh_thuc", "On-screen") for s in subjects}
+    slot_info = {s["ma_khung"]: s for s in slots}
+
+    def slot_overlaps(a, b):
+        sa, sb = slot_info.get(a), slot_info.get(b)
+        if not sa or not sb or sa["ngay_thi"] != sb["ngay_thi"]:
+            return False
+
+        def mins(value):
+            return value.hour * 60 + value.minute if hasattr(value, "hour") \
+                else int(str(value).split(":")[0]) * 60 + int(str(value).split(":")[1])
+
+        return (mins(sa["gio_bat_dau"]) < mins(sb["gio_ket_thuc"])
+                and mins(sb["gio_bat_dau"]) < mins(sa["gio_ket_thuc"]))
 
     sw_of_room = defaultdict(set)
     for link in room_software:
@@ -46,16 +61,18 @@ def evaluate(sessions, registrations, subjects, rooms, room_software, subject_so
     for reg in registrations:
         count_by_session[reg["ma_lich"]] += 1
 
-    # --- 5 nhóm vi phạm, tương ứng v_vi_pham ---
+    # --- 7 nhóm vi phạm, tương ứng v_vi_pham ---
     vuot_suc_chua = []
     for ma_lich, n_people in count_by_session.items():
         ma_phong = room_of_session.get(ma_lich)
         if ma_phong is None:
             continue
-        if n_people > room_cap.get(ma_phong, 0):
+        # v_vi_pham dùng LEAST(30, suc_chua): mỗi ca tối đa 30 chỗ.
+        limit = min(room_cap.get(ma_phong, 0), 30)
+        if n_people > limit:
             vuot_suc_chua.append(
                 {"ma_lich": ma_lich, "ma_phong": ma_phong, "so_sv": n_people,
-                 "suc_chua": room_cap.get(ma_phong, 0)}
+                 "suc_chua": limit}
             )
 
     thieu_phan_mem = []
@@ -71,18 +88,35 @@ def evaluate(sessions, registrations, subjects, rooms, room_software, subject_so
         if room_state.get(s["ma_phong"], "Working") != "Working"
     ]
 
-    per_slot = defaultdict(list)
+    # Cùng quy tắc với v_vi_pham: môn thi giấy phải ở Classroom, môn thi trên máy phải ở Lab.
+    sai_loai_phong = [
+        {"ma_lich": s["ma_lich"], "ma_phong": s["ma_phong"],
+         "hinh_thuc": subject_type.get(s["ma_mon"]), "loai_phong": room_type.get(s["ma_phong"])}
+        for s in sessions
+        if (subject_type.get(s["ma_mon"]) == "Paper") != (room_type.get(s["ma_phong"]) == "Classroom")
+    ]
+
+    # Chồng giờ là quan hệ theo khoảng thời gian, không chỉ trùng mã khung.
+    phong_trung_gio = []
+    for i, a in enumerate(sessions):
+        for b in sessions[i + 1:]:
+            if a["ma_phong"] == b["ma_phong"] and slot_overlaps(a["ma_khung"], b["ma_khung"]):
+                phong_trung_gio.append({"ma_lich": a["ma_lich"], "ma_lich_khac": b["ma_lich"],
+                                        "ma_phong": a["ma_phong"]})
+
+    by_student_slots = defaultdict(set)
     for reg in registrations:
         slot = slot_of_session.get(reg["ma_lich"])
-        if slot is None:
-            continue
-        per_slot[(reg["ma_sv"], slot)].append(reg["ma_lich"])
+        if slot is not None:
+            by_student_slots[reg["ma_sv"]].add(slot)
 
-    sv_trung_khung = [
-        {"ma_sv": ma_sv, "ma_khung": slot, "so_ca": len(ma_lichs), "ma_lich": ma_lichs}
-        for (ma_sv, slot), ma_lichs in per_slot.items()
-        if len(ma_lichs) > 1
-    ]
+    sv_trung_khung = []
+    for ma_sv, codes in by_student_slots.items():
+        ordered = sorted(codes)
+        for i, a in enumerate(ordered):
+            for b in ordered[i + 1:]:
+                if slot_overlaps(a, b):
+                    sv_trung_khung.append({"ma_sv": ma_sv, "ma_khung": a, "ma_khung_khac": b})
 
     so_may_ngoai_phong = []
     for reg in registrations:
@@ -104,6 +138,8 @@ def evaluate(sessions, registrations, subjects, rooms, room_software, subject_so
         "vuot_suc_chua": vuot_suc_chua,
         "thieu_phan_mem": thieu_phan_mem,
         "phong_bao_tri": phong_bao_tri,
+        "sai_loai_phong": sai_loai_phong,
+        "phong_trung_gio": phong_trung_gio,
         "sv_trung_khung": sv_trung_khung,
         "so_may_ngoai_phong": so_may_ngoai_phong,
     }

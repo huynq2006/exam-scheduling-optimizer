@@ -34,6 +34,9 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from compare_cli import run_cp_sat_worker, run_ga_worker, summarise  # noqa: E402
+from performance_index import LABELS as PERFORMANCE_LABELS  # noqa: E402
+from performance_index import WEIGHTS as PERFORMANCE_WEIGHTS  # noqa: E402
+from performance_index import performance_scores  # noqa: E402
 
 
 # --------------------------------------------------------------------------- #
@@ -42,8 +45,10 @@ from compare_cli import run_cp_sat_worker, run_ga_worker, summarise  # noqa: E40
 
 # direction: "lower"/"higher" -> dùng để chọn bên tốt hơn; None -> chỉ để tham khảo.
 METRICS = [
-    {"key": "objective", "label": "Hàm mục tiêu", "direction": "lower", "decimals": 2,
-     "hint": "alpha·vượt 2 môn/ngày + beta·nghỉ ngắn + gamma·ca phòng + phạt bỏ chỗ"},
+    {"key": "cost", "label": "Chi phí chung (cùng thang)", "direction": "lower", "decimals": 2,
+     "hint": "alpha·vượt 2 môn/ngày + beta·nghỉ ngắn + gamma·ca phòng + skipPenalty·chỗ bỏ — dùng để so thắng thua"},
+    {"key": "objective", "label": "Objective nội bộ bộ giải", "direction": "lower", "decimals": 2,
+     "hint": "CP-SAT cộng big-M cho chỗ bỏ nên khác thang với GA; xem 'Chi phí chung' khi so sánh"},
     {"key": "wall_time", "label": "Thời gian tường (s)", "direction": "lower", "decimals": 2,
      "hint": "Bao gồm cả thời gian giải mã lời giải"},
     {"key": "solver_time", "label": "Thời gian bộ giải (s)", "direction": "lower", "decimals": 2,
@@ -71,13 +76,14 @@ VIOLATION_LABELS = {
     "vuot_suc_chua": "Vượt sức chứa phòng",
     "thieu_phan_mem": "Thiếu phần mềm phòng thi",
     "phong_bao_tri": "Dùng phòng đang bảo trì",
+    "sai_loai_phong": "Sai loại phòng thi (giấy/máy)",
+    "phong_trung_gio": "Phòng trùng khung giờ",
     "sv_trung_khung": "Sinh viên trùng khung giờ",
     "so_may_ngoai_phong": "Số máy ngoài sức chứa",
 }
 
 CHART_KEYS = [
-    "objective", "wall_time", "unscheduled", "coverage_pct", "daily_excess",
-    "short_rest", "room_sessions", "peak_rooms", "total_violations",
+    "cost", "unscheduled", "coverage_pct", "wall_time",
 ]
 
 
@@ -121,6 +127,13 @@ def _run_task(task):
     params = dict(_PARAMS)
     params["seed"] = seed
 
+    weights = {
+        "alpha": float(params.get("dailyWeight", params.get("alpha", 10))),
+        "beta": float(params.get("restWeight", params.get("beta", 1))),
+        "gamma": float(params.get("roomWeight", params.get("gamma", 3))),
+        "skipPenalty": float(params.get("skipPenalty", 1000)),
+    }
+
     if algorithm == "CP-SAT":
         raw = run_cp_sat_worker((_PROBLEM, params))
     else:
@@ -128,7 +141,7 @@ def _run_task(task):
 
     row = summarise(
         algorithm, raw["sessions"], raw["registrations"], raw["unscheduled"],
-        raw["stats"], _PROBLEM, raw["wall"],
+        raw["stats"], _PROBLEM, raw["wall"], weights,
     )
     return _decorate(row, raw, seed, _META)
 
@@ -230,11 +243,12 @@ def _better(a, b, direction):
 
 
 def _rank(row):
-    """Thứ tự ưu tiên để phân định thắng thua: ít chỗ bỏ → ít vi phạm → mục tiêu thấp."""
+    """Thứ tự ưu tiên để phân định thắng thua: ít chỗ bỏ → ít vi phạm → chi phí chung thấp."""
+    cost = row.get("cost")
     return (
         row.get("unscheduled") or 0,
         row.get("total_violations") or 0,
-        row.get("objective") or 0,
+        cost if cost is not None else row.get("objective") or 0,
     )
 
 
@@ -286,6 +300,42 @@ def aggregate(results):
         a, b = _rank(cp), _rank(ga)
         verdicts["CP-SAT" if a < b else "GA" if b < a else "hòa"] += 1
 
+    # Điểm hiệu suất tổng hợp theo từng seed; gắn vào dòng để bảng chi tiết dùng lại.
+    perf_wins = {"CP-SAT": 0, "GA": 0, "Hòa": 0}
+    perf_cp, perf_ga = [], []
+    components = {name: {"cp": [], "ga": []} for name in PERFORMANCE_WEIGHTS}
+    for seed in seeds:
+        cp, ga = by_seed[seed].get("CP-SAT"), by_seed[seed].get("GA")
+        if not cp or not ga:
+            continue
+        perf = performance_scores(cp, ga)
+        cp["performance"], ga["performance"] = perf["cp"], perf["ga"]
+        perf_wins[perf["winner"]] = perf_wins.get(perf["winner"], 0) + 1
+        if perf["cp"]["score"] is not None:
+            perf_cp.append(perf["cp"]["score"])
+        if perf["ga"]["score"] is not None:
+            perf_ga.append(perf["ga"]["score"])
+        for name in PERFORMANCE_WEIGHTS:
+            a = perf["cp"]["components"].get(name)
+            b = perf["ga"]["components"].get(name)
+            if a is not None:
+                components[name]["cp"].append(a)
+            if b is not None:
+                components[name]["ga"].append(b)
+
+    def mean(values):
+        return sum(values) / len(values) if values else None
+
+    performance = {
+        "cp": {"score": mean(perf_cp),
+               "components": {name: mean(v["cp"]) for name, v in components.items()}},
+        "ga": {"score": mean(perf_ga),
+               "components": {name: mean(v["ga"]) for name, v in components.items()}},
+        "wins": perf_wins,
+        "weights": dict(PERFORMANCE_WEIGHTS),
+        "labels": dict(PERFORMANCE_LABELS),
+    }
+
     violations = {
         algorithm: {
             name: sum((by_seed[s].get(algorithm, {}).get("violations") or {}).get(name, 0)
@@ -312,6 +362,7 @@ def aggregate(results):
         "by_seed": {seed: dict(pair) for seed, pair in by_seed.items()},
         "metrics": metrics,
         "verdicts": verdicts,
+        "performance": performance,
         "violations": violations,
         "statuses": statuses,
         "feasible": feasible,
@@ -463,23 +514,23 @@ def _conclusion(report):
     agg = report["aggregate"]
     n = agg["n"]
     verdicts = agg["verdicts"]
-    objective = next((m for m in agg["metrics"] if m["key"] == "objective"), None)
+    objective = next((m for m in agg["metrics"] if m["key"] == "cost"), None)
     wall = next((m for m in agg["metrics"] if m["key"] == "wall_time"), None)
 
     parts = [
         f"CP-SAT thắng {verdicts['CP-SAT']}/{n} seed, GA thắng {verdicts['GA']}/{n}, "
-        f"hòa {verdicts['hòa']}/{n} (xét ít chỗ chưa xếp → ít vi phạm → mục tiêu thấp)."
+        f"hòa {verdicts['hòa']}/{n} (xét ít chỗ chưa xếp → ít vi phạm → chi phí chung thấp)."
     ]
     if objective and objective["cp"] and objective["ga"]:
         diff = objective["delta_pct"]
         if diff is None:
-            parts.append("Hàm mục tiêu trung bình: "
+            parts.append("Chi phí chung trung bình: "
                          f"CP-SAT {_fmt(objective['cp']['mean'], 2)}, "
                          f"GA {_fmt(objective['ga']['mean'], 2)}.")
         else:
             better = "thấp hơn" if diff < 0 else "cao hơn"
             parts.append(
-                f"Hàm mục tiêu trung bình của GA {better} {abs(diff):.1f}% so với CP-SAT "
+                f"Chi phí chung trung bình của GA {better} {abs(diff):.1f}% so với CP-SAT "
                 f"({_fmt(objective['ga']['mean'], 2)} so với {_fmt(objective['cp']['mean'], 2)})."
             )
     if wall and wall["cp"] and wall["ga"]:
@@ -491,6 +542,14 @@ def _conclusion(report):
         f"CP-SAT chứng minh tối ưu ở {agg['statuses']['CP-SAT'].get('OPTIMAL', 0)}/{n} lần; "
         "GA không có cận tin cậy nên không bao giờ chứng minh được tối ưu."
     )
+    perf = agg.get("performance") or {}
+    cp_score = (perf.get("cp") or {}).get("score")
+    ga_score = (perf.get("ga") or {}).get("score")
+    if cp_score is not None and ga_score is not None:
+        parts.append(
+            f"Điểm hiệu suất tổng hợp (0–100, cùng điều kiện và trọng số): "
+            f"CP-SAT {cp_score:.1f}, GA {ga_score:.1f}."
+        )
     parts.append(
         f"Tính khả thi: CP-SAT {agg['feasible']['CP-SAT']}/{n}, GA {agg['feasible']['GA']}/{n} lần "
         "không vi phạm ràng buộc cứng."
@@ -599,7 +658,7 @@ def render_html(report, title="So sánh CP-SAT và GA"):
     seeds = agg["seeds"]
     n = agg["n"]
 
-    objective = next((m for m in agg["metrics"] if m["key"] == "objective"), None)
+    objective = next((m for m in agg["metrics"] if m["key"] == "cost"), None)
     wall = next((m for m in agg["metrics"] if m["key"] == "wall_time"), None)
 
     def metric_pair(metric, decimals=2):
@@ -609,13 +668,16 @@ def render_html(report, title="So sánh CP-SAT và GA"):
 
     cp_obj, ga_obj = metric_pair(objective)
     cp_wall, ga_wall = metric_pair(wall)
+    perf = agg.get("performance") or {"cp": {}, "ga": {}, "wins": {}}
 
     kpis = [
         ("Số seed", str(n), ""),
         ("CP-SAT thắng", f"{agg['verdicts']['CP-SAT']}/{n}", "cp"),
         ("GA thắng", f"{agg['verdicts']['GA']}/{n}", "ga"),
-        ("Mục tiêu TB · CP-SAT", cp_obj, "cp"),
-        ("Mục tiêu TB · GA", ga_obj, "ga"),
+        ("Điểm tổng hợp · CP-SAT", _fmt(perf["cp"].get("score"), 1), "cp"),
+        ("Điểm tổng hợp · GA", _fmt(perf["ga"].get("score"), 1), "ga"),
+        ("Chi phí TB · CP-SAT", cp_obj, "cp"),
+        ("Chi phí TB · GA", ga_obj, "ga"),
         ("Thời gian TB · CP-SAT", f"{cp_wall}s", "cp"),
         ("Thời gian TB · GA", f"{ga_wall}s", "ga"),
         ("Hệ số chạy song song", f"{report['timing']['speedup']:.2f}×", ""),
@@ -645,6 +707,30 @@ def render_html(report, title="So sánh CP-SAT và GA"):
             f'<td class="num">{wins_text}</td>'
             "</tr>"
         )
+
+    # Bảng điểm hiệu suất tổng hợp
+    perf_rows = []
+    for name, weight in PERFORMANCE_WEIGHTS.items():
+        cp_value = perf["cp"].get("components", {}).get(name)
+        ga_value = perf["ga"].get("components", {}).get(name)
+        winner = _better(cp_value, ga_value, "higher")
+        perf_rows.append(
+            f'<tr><td>{_esc(PERFORMANCE_LABELS.get(name, name))} '
+            f'<span class="sub">({weight:.0%})</span></td>'
+            f'<td class="num">{_fmt(cp_value, 1)}</td>'
+            f'<td class="num">{_fmt(ga_value, 1)}</td>'
+            f'<td class="{_winner_class(winner)}">{_esc(winner)}</td></tr>'
+        )
+    cp_score = perf["cp"].get("score")
+    ga_score = perf["ga"].get("score")
+    score_winner = _better(cp_score, ga_score, "higher")
+    perf_rows.append(
+        f'<tr><td><strong>Điểm tổng hợp</strong></td>'
+        f'<td class="num"><strong>{_fmt(cp_score, 1)}</strong></td>'
+        f'<td class="num"><strong>{_fmt(ga_score, 1)}</strong></td>'
+        f'<td class="{_winner_class(score_winner)}"><strong>{_esc(score_winner)}</strong></td></tr>'
+    )
+    perf_wins = perf.get("wins") or {}
 
     # Bảng vi phạm
     violation_rows = []
@@ -712,7 +798,7 @@ def render_html(report, title="So sánh CP-SAT và GA"):
             )
 
         seed_blocks.append(f"""
-        <details open>
+        <details>
           <summary><span>Seed {seed}</span>
             <span class="tag">Kết luận: {_esc(verdict)}</span></summary>
           <table>
@@ -801,6 +887,19 @@ def render_html(report, title="So sánh CP-SAT và GA"):
   </section>
 
   <section class="card">
+    <h2>Điểm hiệu suất tổng hợp (0–100)</h2>
+    <p class="sub">Cùng dữ liệu, cùng seed và cùng giới hạn thời gian. Mỗi tiêu chí chuẩn hoá
+      theo cặp: bên tốt hơn được 100, bên còn lại theo tỉ lệ. Trọng số: độ phủ 35% ·
+      vi phạm 30% · chất lượng lịch 25% · tốc độ 10%.</p>
+    <table>
+      <thead><tr><th>Tiêu chí</th><th>CP-SAT</th><th>GA</th><th>Tốt hơn</th></tr></thead>
+      <tbody>{''.join(perf_rows)}</tbody>
+    </table>
+    <p class="sub">Thắng theo điểm tổng hợp: CP-SAT {perf_wins.get('CP-SAT', 0)} · GA
+      {perf_wins.get('GA', 0)} · Hòa {perf_wins.get('Hòa', 0)} trên {n} seed.</p>
+  </section>
+
+  <section class="card">
     <h2>Thông số phép đo</h2>
     <p class="sub">Mọi con số dưới đây tính trên đúng tập dữ liệu và tham số này.</p>
     <div class="meta">{meta_html}</div>
@@ -834,12 +933,12 @@ def render_html(report, title="So sánh CP-SAT và GA"):
     </table>
   </section>
 
-  <section class="card">
-    <h2>Diễn biến hội tụ của GA</h2>
+  <details>
+    <summary>Diễn biến hội tụ của GA</summary>
     <p class="sub">Đường xanh: chi phí tốt nhất trong 50 thế hệ cuối (GA chỉ lưu 50 điểm gần nhất).
       Đường đứt nét: mục tiêu CP-SAT cùng seed để đối chiếu.</p>
     <div class="sparks">{''.join(sparks)}</div>
-  </section>
+  </details>
 
   <section class="card">
     <h2>Chi tiết từng lần chạy</h2>
@@ -847,8 +946,8 @@ def render_html(report, title="So sánh CP-SAT và GA"):
     {''.join(seed_blocks)}
   </section>
 
-  <section class="card">
-    <h2>Phương pháp</h2>
+  <details>
+    <summary>Phương pháp</summary>
     <ul class="notes">
       <li>Hai bộ giải nhận <b>cùng một instance</b> đã dựng từ một lần đọc DB / một lần sinh dữ liệu;
         không bộ giải nào được chỉnh sửa logic.</li>
@@ -863,7 +962,7 @@ def render_html(report, title="So sánh CP-SAT và GA"):
       <li>Gap chỉ có nghĩa với CP-SAT (khi <code>status=OPTIMAL</code> thì gap = 0 và lời giải
         được chứng minh tối ưu). GA không có cận nên không bao giờ chứng minh được tối ưu.</li>
     </ul>
-  </section>
+  </details>
 
   <footer>Báo cáo sinh tự động từ <code>src/algo/comparison_report.py</code> —
     không ghi gì vào cơ sở dữ liệu.</footer>

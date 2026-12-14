@@ -31,6 +31,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+try:
+    from performance_index import performance_scores  # noqa: E402
+except ImportError:  # pragma: no cover - khi import dạng package
+    from .performance_index import performance_scores  # noqa: E402
+
 
 def _time(value):
     if isinstance(value, dtime):
@@ -82,7 +87,7 @@ def build_problem(payload):
 
 
 
-def summarise(label, sessions, registrations, unscheduled, stats, problem, wall_time):
+def summarise(label, sessions, registrations, unscheduled, stats, problem, wall_time, weights=None):
     """Gộp thống kê bộ giải + đánh giá độc lập (validator) thành một dòng bảng."""
     from validator import evaluate as evaluate_plan
 
@@ -95,6 +100,15 @@ def summarise(label, sessions, registrations, unscheduled, stats, problem, wall_
         subject_software=problem["subject_software"],
         slots=problem["slots"],
     )
+    # Chi phí chung, cùng công thức cho cả hai bộ giải. Không dùng objective nội bộ
+    # của CP-SAT vì nó nhân big-M cho chỗ bỏ nên khác thang với GA.
+    w = weights or {}
+    quality_cost = (
+        float(w.get("alpha", 0)) * plan["daily_excess"]
+        + float(w.get("beta", 0)) * plan["short_rest"]
+        + float(w.get("gamma", 0)) * plan["room_sessions"]
+    )
+    cost = quality_cost + float(w.get("skipPenalty", w.get("skip_penalty", 0))) * len(unscheduled)
     objective = stats.get("objective")
     best_bound = stats.get("best_bound")
     gap_pct = None
@@ -106,6 +120,8 @@ def summarise(label, sessions, registrations, unscheduled, stats, problem, wall_
         "wall_time": round(wall_time, 2),
         "solver_time": round(float(stats.get("solve_time") or 0), 2),
         "objective": objective,
+        "cost": round(cost, 2),
+        "quality_cost": round(quality_cost, 2),
         "best_bound": best_bound,
         "gap_pct": gap_pct,
         "generations": stats.get("generations"),
@@ -204,9 +220,23 @@ def run_ga_worker(args):
 
 
 def main():
+    # Web gửi JSON UTF-8 qua stdin; console Windows mặc định cp1252 sẽ làm hỏng
+    # dấu tiếng Việt nếu không ép lại encoding.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
     payload = json.loads(sys.stdin.read())
     params = payload.get("params") or {}
     include_plans = bool(payload.get("includePlans"))
+    weights = {
+        "alpha": float(params.get("dailyWeight", params.get("alpha", 10))),
+        "beta": float(params.get("restWeight", params.get("beta", 1))),
+        "gamma": float(params.get("roomWeight", params.get("gamma", 3))),
+        "skipPenalty": float(params.get("skipPenalty", 1000)),
+    }
 
     problem = build_problem(payload)
     unique_students = {sv for svs in problem["enrolled"].values() for sv in svs}
@@ -230,9 +260,14 @@ def main():
     parallel_wall = time.perf_counter() - started
 
     cp = summarise("CP-SAT", cp_raw["sessions"], cp_raw["registrations"],
-                   cp_raw["unscheduled"], cp_raw["stats"], problem, cp_raw["wall"])
+                   cp_raw["unscheduled"], cp_raw["stats"], problem, cp_raw["wall"], weights)
     ga = summarise("GA", ga_raw["sessions"], ga_raw["registrations"],
-                   ga_raw["unscheduled"], ga_raw["stats"], problem, ga_raw["wall"])
+                   ga_raw["unscheduled"], ga_raw["stats"], problem, ga_raw["wall"], weights)
+
+    # Điểm hiệu suất tổng hợp trên cùng một seed: gắn vào từng dòng để UI/báo cáo dùng chung.
+    performance = performance_scores(cp, ga)
+    cp["performance"] = performance["cp"]
+    ga["performance"] = performance["ga"]
 
     if include_plans:
         for target, raw in ((cp, cp_raw), (ga, ga_raw)):
@@ -242,8 +277,8 @@ def main():
                 "unscheduled": [{"maSv": sv, "maMon": c} for sv, c in raw["unscheduled"]],
             }
 
-    cp_key = (cp["unscheduled"], cp["total_violations"], cp["objective"] or 0)
-    ga_key = (ga["unscheduled"], ga["total_violations"], ga["objective"] or 0)
+    cp_key = (cp["unscheduled"], cp["total_violations"], cp["cost"])
+    ga_key = (ga["unscheduled"], ga["total_violations"], ga["cost"])
     verdict = "CP-SAT" if cp_key < ga_key else ("GA" if ga_key < cp_key else "HÒA")
 
     json.dump({
@@ -251,6 +286,12 @@ def main():
         "cp_sat": cp,
         "ga": ga,
         "verdict": verdict,
+        "performance": {
+            "cp_sat": performance["cp"],
+            "ga": performance["ga"],
+            "winner": performance["winner"],
+            "weights": performance["weights"],
+        },
         "parallel": True,
         "parallel_wall": round(parallel_wall, 2),
         "params": {

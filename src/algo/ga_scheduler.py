@@ -48,15 +48,19 @@ def _slot_length_minutes(slot):
 
 def schedule_ga(students, subjects, rooms, room_software, subject_software, slots,
                 enrolled=None, min_subjects=3, max_subjects=5,
-                alpha=1, beta=3, gamma=1, skip_penalty=1000,
+                alpha=10, beta=1, gamma=3, skip_penalty=1000,
                 time_limit=20, seed=42, population=40, mutation_rate=0.08,
                 elite=2, tournament=3, working_status="Working",
-                random_scores=False, same_slot=(), blocked=None):
+                random_scores=True, same_slot=(), blocked=None):
     """Chạy GA trong tối đa `time_limit` giây; trả về cùng cấu trúc như CP-SAT."""
     try:
         from exam_scheduler import build_enrollment  # dùng chung để đầu vào đồng nhất
     except ImportError:
         from .exam_scheduler import build_enrollment
+    try:
+        from exam_rules import compatible, exam_capacity
+    except ImportError:
+        from .exam_rules import compatible, exam_capacity
     try:
         from timetable_metrics import timetable_metrics
     except ImportError:
@@ -74,7 +78,9 @@ def schedule_ga(students, subjects, rooms, room_software, subject_software, slot
     size = {c: len(enrolled[c]) for c in codes}
 
     active = [r for r in rooms if r["tinh_trang"] == working_status]
-    capacity = {r["ma_phong"]: int(r["suc_chua"]) for r in active}
+    room_by_code = {r["ma_phong"]: r for r in active}
+    subject_by_code = {s["ma_mon"]: s for s in subjects}
+    capacity = {r["ma_phong"]: exam_capacity(r) for r in active}
 
     sw_room = defaultdict(set)
     for link in room_software:
@@ -87,24 +93,57 @@ def schedule_ga(students, subjects, rooms, room_software, subject_software, slot
     slot_codes = [s["ma_khung"] for s in ordered_slots]
     slot_len = {s["ma_khung"]: _slot_length_minutes(s) for s in ordered_slots}
 
-    # Khung hợp lệ theo thời lượng + phòng phù hợp phần mềm (sức chứa giảm dần).
+    # Khung chồng lấn: dùng cùng phòng hoặc cùng sinh viên ở hai khung giao nhau
+    # cũng là vi phạm, nên phải chặn theo tập khung giao, không chỉ theo mã khung.
+    slot_by_code = {s["ma_khung"]: s for s in ordered_slots}
+
+    def _slot_overlaps(a, b):
+        sa, sb = slot_by_code[a], slot_by_code[b]
+        return (sa["ngay_thi"] == sb["ngay_thi"]
+                and _minutes(sa["gio_bat_dau"]) < _minutes(sb["gio_ket_thuc"])
+                and _minutes(sb["gio_bat_dau"]) < _minutes(sa["gio_ket_thuc"]))
+
+    overlapping = {
+        t: {u for u in slot_codes if _slot_overlaps(t, u)} for t in slot_codes
+    }
+
+    # Khung hợp lệ theo thời lượng; phòng phù hợp phải khớp cả loại phòng
+    # (Paper -> Classroom, thi trên máy -> Lab) và phần mềm, giống CP-SAT.
     allowed_slots, eligible_rooms = {}, {}
     for c in codes:
         allowed_slots[c] = [t for t in slot_codes if slot_len[t] >= duration[c]] or slot_codes[:1]
         eligible_rooms[c] = sorted(
-            [r for r in capacity if sw_subject[c] <= sw_room[r]],
+            [r for r in capacity if capacity[r] > 0
+             and compatible(subject_by_code[c], room_by_code[r], sw_subject[c], sw_room[r])],
             key=lambda r: -capacity[r],
         )
 
-    # Môn bắt buộc thi cùng giờ: dùng chung tập khung hợp lệ, và decoder gán cùng khung.
-    same_group = [c for c in codes if c in set(same_slot)]
+    # "Cùng khung" áp cho TỪNG môn (không tách môn sang nhiều khung). Vì chromosome
+    # vốn đã là "một môn -> một khung", ràng buộc này tự thoả; không gộp các môn
+    # same_slot khác nhau vào cùng một khung (chúng có thể khác thời lượng).
     blocked_cells = {tuple(pair) for pair in (blocked or ())}
-    if len(same_group) > 1:
-        common_slots = [t for t in allowed_slots[same_group[0]]
-                        if all(t in allowed_slots[c] for c in same_group)]
-        if common_slots:
-            for c in same_group:
-                allowed_slots[c] = common_slots
+
+    if not slot_codes:
+        # Không có khung giờ: không thể tạo nhiễm sắc thể, mọi lượt đăng ký bị bỏ.
+        unscheduled = [(sv, c) for c in codes for sv in enrolled[c]]
+        stats = {
+            "status": "GA",
+            "solve_time": time.perf_counter() - started,
+            "objective": float(skip_penalty) * len(unscheduled),
+            "best_bound": None,
+            "daily_excess": 0,
+            "short_rest": 0,
+            "room_sessions": 0,
+            "peak_rooms": 0,
+            "rooms_opened": 0,
+            "sessions": 0,
+            "unscheduled_subjects": len({code for _, code in unscheduled}),
+            "parts": len(codes),
+            "generations": 0,
+            "population": 0,
+            "trace": [],
+        }
+        return [], [], unscheduled, stats
 
     deadline = started + float(time_limit)
 
@@ -115,16 +154,12 @@ def schedule_ga(students, subjects, rooms, room_software, subject_software, slot
     def decode(chromosome):
         plan_rnd = random.Random(_chromosome_seed(chromosome))
         slot_of_subject = dict(zip(codes, chromosome))
-        if same_group:
-            anchor = slot_of_subject[same_group[0]]
-            for c in same_group:
-                slot_of_subject[c] = anchor
         per_slot = defaultdict(list)
         for c in codes:
             per_slot[slot_of_subject[c]].append(c)
 
         sessions, registrations, unscheduled = [], [], []
-        room_busy = set()
+        room_slots = defaultdict(set)
         student_slots = defaultdict(set)
         ma_lich = 0
 
@@ -132,11 +167,16 @@ def schedule_ga(students, subjects, rooms, room_software, subject_software, slot
             for c in sorted(per_slot.get(t, []), key=lambda code: -size[code]):
                 if size[c] == 0:
                     continue
+                if slot_len[t] < duration[c]:
+                    # Không khung nào đủ dài (gene rơi vào khung ngắn): để unscheduled,
+                    # không tạo ca sai thời lượng.
+                    unscheduled.extend((sv, c) for sv in enrolled[c])
+                    continue
 
-                # Một SV không thể thi 2 ca cùng khung -> SV vướng bị đẩy sang unscheduled.
+                # Một SV không thể thi 2 ca chồng giờ -> SV vướng bị đẩy sang unscheduled.
                 pending = []
                 for sv in enrolled[c]:
-                    if t in student_slots[sv]:
+                    if student_slots[sv] & overlapping[t]:
                         unscheduled.append((sv, c))
                     else:
                         pending.append(sv)
@@ -147,12 +187,12 @@ def schedule_ga(students, subjects, rooms, room_software, subject_software, slot
                 for r in eligible_rooms[c]:
                     if not pending:
                         break
-                    if (r, t) in room_busy or (r, t) in blocked_cells:
+                    if room_slots[r] & overlapping[t] or (r, t) in blocked_cells:
                         continue
                     take, pending = pending[:capacity[r]], pending[capacity[r]:]
                     if not take:
                         break
-                    room_busy.add((r, t))
+                    room_slots[r].add(t)
                     ma_lich += 1
                     sessions.append({"ma_lich": ma_lich, "ma_mon": c, "ma_phong": r, "ma_khung": t})
                     for seat, sv in enumerate(take, start=1):
@@ -235,7 +275,6 @@ def _evolve(rnd, evaluate, random_chromosome, codes, allowed_slots, population,
     registrations = detail["registrations"]
     unscheduled = detail["unscheduled"]
 
-    scheduled_subjects = {s["ma_mon"] for s in sessions}
     stats = {
         "status": "GA",
         "solve_time": _time.perf_counter() - started,
@@ -247,7 +286,7 @@ def _evolve(rnd, evaluate, random_chromosome, codes, allowed_slots, population,
         "peak_rooms": detail["peak_rooms"],
         "rooms_opened": detail["rooms_opened"],
         "sessions": len(sessions),
-        "unscheduled_subjects": len([c for c in codes if c not in scheduled_subjects]),
+        "unscheduled_subjects": len({code for _, code in unscheduled}),
         "parts": len(codes),
         "generations": generation,
         "population": len(pop),

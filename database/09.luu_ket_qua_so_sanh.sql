@@ -1,5 +1,5 @@
 -- =====================================================================
--- 08.so_sanh_thuat_toan.sql — lưu kết quả so sánh CP-SAT vs GA
+-- 09.luu_ket_qua_so_sanh.sql — lưu kết quả so sánh CP-SAT vs GA
 --
 -- Mục đích: khi bấm "Xếp lịch" ở chế độ chạy CẢ HAI thuật toán, kết quả so sánh
 -- được lưu lại để màn hình "So sánh hiệu năng" hiện ngay, không phải chạy lại.

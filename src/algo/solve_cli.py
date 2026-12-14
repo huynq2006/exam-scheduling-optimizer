@@ -23,6 +23,13 @@ def _time(value):
 
 
 def main():
+    # Web gửi JSON UTF-8; console Windows mặc định cp1252 sẽ làm hỏng dấu tiếng Việt.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
     payload = json.load(sys.stdin)
 
     subjects = [

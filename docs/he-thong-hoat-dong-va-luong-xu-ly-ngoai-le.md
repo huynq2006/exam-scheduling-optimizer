@@ -128,7 +128,7 @@ Mọi route khai báo `runtime = "nodejs"` (dùng `mysql2`, `child_process`) và
 | `src/ui/lib/dataset.tsx` | `DatasetProvider` — nạp `/api/dataset` một lần cho cả cây component |
 | `src/algo/exam_scheduler.py` | Mô hình CP-SAT: biến `x, y, w, skip, p`; ràng buộc C1–C8; mục tiêu Z1/Z2/skip |
 | `src/algo/ga_scheduler.py` | **Đối chứng**: GA (chromosome = khung giờ mỗi môn, decoder chia phòng) cùng hợp đồng dữ liệu với CP-SAT |
-| `src/algo/validator.py` | Kiểm tra độc lập một phương án (5 vi phạm như `v_vi_pham`) + Z1/Z2, không cần DB |
+| `src/algo/validator.py` | Kiểm tra độc lập một phương án (7 vi phạm như `v_vi_pham`) + Z1/Z2, không cần DB |
 | `src/algo/compare_cli.py` | CLI so sánh CP-SAT vs GA: stdin JSON → stdout JSON (dùng cho API và script) |
 | `src/algo/solve_cli.py` | Cầu nối JSON: payload từ stdin → `schedule_cp_sat()` → JSON ra stdout |
 | `src/backend/db_helper.py` | PyMySQL cho script ngoài web, dùng `DB_MASTER_URL` / `DB_SLAVE_URL` |
@@ -165,13 +165,13 @@ sinh_vien ──┬── dang_ky_mon ──▶ mon_thi ◀── mon_thi_phan_m
 | `dang_ky_thi` | sinh viên ngồi ca nào, `so_may`; `UNIQUE(ma_lich, so_may)` ⇒ **1 máy 1 người**; `CHECK diem 0..10`; FK `ON DELETE CASCADE` |
 | `trang_thai_thi` | `ENUM('CHUA_NOP_HOC_PHI','CAM_THI')`, `ma_mon NULL` = toàn bộ; cột generated `ma_mon_key = IFNULL(ma_mon,'*')` + `UNIQUE(ma_sv, ma_mon_key)` để chặn 2 dòng "cấm toàn bộ" trùng nhau |
 | `dot_import_cam_thi` | nhật ký import: `ten_file, tong_dong, so_thanh_cong, so_loi, nguoi_import, tao_luc` |
-| `so_sanh_thuat_toan` | **đối chứng** (`08.so_sanh_thuat_toan.sql`): mỗi lần bấm "Xếp lịch" ở chế độ chạy cả hai thuật toán ghi 1 dòng — `tham_so/du_lieu/cp_sat/ga` (JSON), `ket_luan`, `ma_pa_cp_sat`, `ma_pa_ga`, `ma_pa_cong_bo`. Không FK để xoá phương án không mất lịch sử |
+| `so_sanh_thuat_toan` | **đối chứng** (`09.luu_ket_qua_so_sanh.sql`): mỗi lần bấm "Xếp lịch" ở chế độ chạy cả hai thuật toán ghi 1 dòng — `tham_so/du_lieu/cp_sat/ga` (JSON), `ket_luan`, `ma_pa_cp_sat`, `ma_pa_ga`, `ma_pa_cong_bo`. Không FK để xoá phương án không mất lịch sử |
 
 ### 3.2. View — nơi luật nghiệp vụ được thực thi ở tầng DB
 
 | View | Nội dung |
 |---|---|
-| `v_vi_pham` | 5 loại vi phạm cứng: `VUOT_SUC_CHUA`, `THIEU_PHAN_MEM`, `PHONG_BAO_TRI`, `SV_TRUNG_KHUNG_GIO`, `SO_MAY_NGOAI_PHONG`. **Rỗng = phương án hợp lệ** |
+| `v_vi_pham` | 7 loại vi phạm cứng: `VUOT_SUC_CHUA`, `THIEU_PHAN_MEM`, `PHONG_BAO_TRI`, `SAI_LOAI_PHONG` (Paper ↔ Classroom, thi trên máy ↔ Lab), `PHONG_TRUNG_GIO`, `SV_TRUNG_KHUNG_GIO`, `SO_MAY_NGOAI_PHONG`. **Rỗng = phương án hợp lệ** |
 | `v_lich_thi_cong_bo` | chỉ ca của phương án `DA_CONG_BO` — sinh viên đọc qua view này |
 | `v_trang_thai_theo_ca` | trạng thái hiệu lực theo (ca, sinh viên): `CAM_THI` thắng `CHUA_NOP_HOC_PHI` |
 | `vv_*` (07.validator.sql) | validator độc lập, kiểm tra dữ liệu **đã ghi**: C1/C1b/C1c/C1d (đủ ca, không thi ngoài đăng ký, không trùng môn, không ca rỗng), C2/C2b (phòng bảo trì, trùng phòng+khung), C3/C3b/C3c (sức chứa, số máy, thiếu phần mềm), C4 (SV 2 ca cùng khung) + bảng tóm tắt `OK/LOI` và chỉ số chất lượng Z1/Z2 |
@@ -1138,8 +1138,8 @@ tốt hơn một thuật toán khác"*. GA (Genetic Algorithm) là đối chứn
 | Thành phần | Thiết kế | Ghi chú công bằng với CP-SAT |
 |---|---|---|
 | Nhiễm sắc thể | mỗi **môn** là một gene = **khung giờ** (chọn trong các khung đủ dài) | cùng không gian "môn → khung" của CP-SAT |
-| Giải mã (decoder) | xếp môn theo khung; **chia phòng** bằng first-fit giảm dần sức chứa, bỏ qua phòng thiếu phần mềm/đang bận; SV trùng khung → `unscheduled` | bảo đảm C1, C2, C3, C4, C7 luôn đúng ⇒ phương án GA **không vi phạm ràng buộc cứng** |
-| Hàm thích nghi | `alpha·|T|·Σphòng + (gamma−alpha)·Σca + beta·Z2 + skipPenalty·Σchỗ bỏ` | **đúng cùng công thức** của CP-SAT |
+| Giải mã (decoder) | xếp môn theo khung; **chia phòng** bằng first-fit giảm dần sức chứa, chỉ dùng phòng đúng loại và đủ phần mềm/đang bận; SV trùng khung → `unscheduled` | bảo đảm C1, C2, C3, C4, C7 luôn đúng ⇒ phương án GA **không vi phạm ràng buộc cứng** |
+| Hàm thích nghi | `alpha·daily_excess + beta·short_rest + gamma·room_sessions + skipPenalty·len(unscheduled)` | cùng công thức **chi phí chung** dùng để so thắng thua; CP-SAT cộng thêm big-M cho chỗ bỏ nên `objective` nội bộ khác thang |
 | Chọn lọc | tournament 3 | – |
 | Lai ghép | uniform crossover (50/50 mỗi gene) | – |
 | Đột biến | mỗi gene 8% đổi sang khung hợp lệ khác | – |

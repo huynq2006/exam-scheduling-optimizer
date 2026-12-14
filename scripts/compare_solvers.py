@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(ROOT, "src", "algo"))
 from compare_cli import build_problem, summarise  # noqa: E402
 from exam_scheduler import schedule_cp_sat  # noqa: E402
 from ga_scheduler import schedule_ga  # noqa: E402
+from performance_index import performance_scores  # noqa: E402
 
 
 def payload_from_db():
@@ -106,9 +107,11 @@ def payload_from_memory(n_sv, n_mon, n_phong, n_ngay, seed=42):
 
     return {
         "subjects": [{"maMon": s["ma_mon"], "thoiLuongPhut": s["thoi_luong_phut"],
+                      "hinhThuc": s["hinh_thuc"],
                       "phanMem": sorted(sw_of_subject[s["ma_mon"]])} for s in subjects_raw],
         "rooms": [{"maPhong": r["ma_phong"], "sucChua": r["suc_chua"],
-                   "tinhTrang": r["tinh_trang"], "phanMem": sorted(sw_of_room[r["ma_phong"]])}
+                   "tinhTrang": r["tinh_trang"], "loaiPhong": r["loai_phong"],
+                   "phanMem": sorted(sw_of_room[r["ma_phong"]])}
                   for r in rooms_raw],
         "slots": [{"maKhung": s["ma_khung"], "ngayThi": str(s["ngay_thi"]),
                    "caThi": s["ca_thi"], "gioBd": s["gio_bat_dau"].strftime("%H:%M"),
@@ -130,12 +133,13 @@ COLUMNS = [
     ("room_sessions", "Ca phòng"),
     ("peak_rooms", "Phòng cao điểm"),
     ("total_violations", "Vi phạm"),
+    ("cost", "Chi phí chung"),
     ("objective", "Hàm mục tiêu"),
 ]
 
 LOWER_IS_BETTER = {
     "wall_time", "unscheduled", "daily_excess", "short_rest",
-    "room_sessions", "peak_rooms", "total_violations", "objective",
+    "room_sessions", "peak_rooms", "total_violations", "cost", "objective",
 }
 
 
@@ -164,8 +168,14 @@ def markdown_table(result):
 
     lines += [
         "",
+        f"| **Điểm hiệu suất tổng hợp** | **{cp['performance']['score']}** | "
+        f"**{ga['performance']['score']}** | **{performance['winner']}** |",
+    ]
+
+    lines += [
+        "",
         f"**Kết luận tự động:** **{result['verdict']}** thắng "
-        "(ưu tiên: ít chỗ chưa xếp → ít vi phạm → hàm mục tiêu thấp hơn).",
+        "(ưu tiên: ít chỗ chưa xếp → ít vi phạm → chi phí chung thấp hơn).",
         "",
         "> CP-SAT chỉ được coi là *tối ưu* khi `status=OPTIMAL` (khi đó `best_bound == objective`). "
         "GA không có cận tin cậy nên không bao giờ chứng minh được tối ưu.",
@@ -221,13 +231,17 @@ def main():
         population=args.ga_population, random_scores=False)
     ga_wall = time.perf_counter() - t0
 
-    cp = summarise("CP-SAT", cp_sessions, cp_regs, cp_unsched, cp_stats, problem, cp_wall)
-    ga = summarise("GA", ga_sessions, ga_regs, ga_unsched, ga_stats, problem, ga_wall)
+    weights = {"alpha": 1, "beta": 3, "gamma": 1, "skipPenalty": 1000}
+    cp = summarise("CP-SAT", cp_sessions, cp_regs, cp_unsched, cp_stats, problem, cp_wall, weights)
+    ga = summarise("GA", ga_sessions, ga_regs, ga_unsched, ga_stats, problem, ga_wall, weights)
+    performance = performance_scores(cp, ga)
+    cp["performance"] = performance["cp"]
+    ga["performance"] = performance["ga"]
 
     unique_students = {sv for svs in problem["enrolled"].values() for sv in svs}
     active = [r for r in problem["rooms"] if r["tinh_trang"] == "Working"]
-    cp_key = (cp["unscheduled"], cp["total_violations"], cp["objective"] or 0)
-    ga_key = (ga["unscheduled"], ga["total_violations"], ga["objective"] or 0)
+    cp_key = (cp["unscheduled"], cp["total_violations"], cp["cost"])
+    ga_key = (ga["unscheduled"], ga["total_violations"], ga["cost"])
     result = {
         "instance": {
             "students": len(unique_students), "subjects": len(problem["subjects"]),
@@ -236,6 +250,7 @@ def main():
             "seats": sum(int(r["suc_chua"]) for r in active) * len(problem["slots"]),
         },
         "params": params, "cp_sat": cp, "ga": ga,
+        "performance": performance,
         "verdict": "CP-SAT" if cp_key < ga_key else ("GA" if ga_key < cp_key else "HÒA"),
     }
 

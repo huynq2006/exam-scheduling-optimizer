@@ -18,7 +18,7 @@ from comparison_report import aggregate, render_html  # noqa: E402
 
 
 def main():
-    for stream in (sys.stdout, sys.stderr):
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
@@ -36,6 +36,19 @@ def main():
 
     # Client gửi các dòng kết quả thô; phần thống kê do module dựng lại.
     if "aggregate" not in report:
+        # Kết quả cũ có thể thiếu cost/coverage_pct: tính lại để biểu đồ không trắng.
+        params = report.get("params") or {}
+        enrollments = (report.get("instance") or {}).get("enrollments") or 0
+        for row in report.get("results") or []:
+            if row.get("cost") is None:
+                row["cost"] = (
+                    float(params.get("alpha", 0)) * float(row.get("daily_excess") or 0)
+                    + float(params.get("beta", 0)) * float(row.get("short_rest") or 0)
+                    + float(params.get("gamma", 0)) * float(row.get("room_sessions") or 0)
+                    + float(params.get("skipPenalty", 0)) * float(row.get("unscheduled") or 0)
+                )
+            if row.get("coverage_pct") is None and enrollments:
+                row["coverage_pct"] = 100.0 * float(row.get("registrations") or 0) / enrollments
         report["aggregate"] = aggregate(report.get("results") or [])
 
     sys.stdout.write(render_html(report, title=report.get("title") or "So sánh CP-SAT và GA"))
