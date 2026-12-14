@@ -161,13 +161,13 @@ export const EXAM_STATUS_LABEL: Record<
   CHUA_NOP_HOC_PHI: {
     text: "Chưa nộp học phí",
     short: "Chưa nộp HP",
-    plain: "Nộp học phí xong thì được dự thi.",
+    plain: "Nếu đã nộp học phí, hãy xuất trình minh chứng cho giám thị.",
     tone: "warning",
   },
   CAM_THI: {
     text: "Cấm thi",
     short: "Cấm thi",
-    plain: "Không được dự thi (kỷ luật, đánh trượt môn).",
+    plain: "Liên hệ Phòng Đào tạo nếu quyết định cấm thi đã được gỡ.",
     tone: "danger",
   },
 };

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
-import { clearStatus, fetchAllStatuses, upsertStatus } from "@/lib/status";
+import { clearStatus, fetchAllStatuses, StatusInputError, upsertStatus } from "@/lib/status";
 import type { ExamStatus } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -44,7 +44,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Body không phải JSON hợp lệ." }, { status: 400 });
   }
 
-  const maSv = String(body.maSv ?? "").trim().toUpperCase();
+  if (!body || typeof body.maSv !== "string" || (body.maMon != null && typeof body.maMon !== "string")) {
+    return NextResponse.json({ error: "Kiểm tra lại mã sinh viên và mã học phần." }, { status: 400 });
+  }
+  const maSv = body.maSv.trim().toUpperCase();
   if (!maSv) {
     return NextResponse.json({ error: "Thiếu mã sinh viên." }, { status: 400 });
   }
@@ -57,15 +60,21 @@ export async function POST(request: Request) {
     );
   }
 
-  const maMon = body.maMon ? String(body.maMon).trim().toUpperCase() : null;
+  const maMon = body.maMon?.trim().toUpperCase() || null;
   const lyDo = body.lyDo ? String(body.lyDo).trim().slice(0, 255) : null;
 
   try {
     await upsertStatus({ maSv, maMon, trangThai, lyDo }, "THU_CONG");
     return NextResponse.json({ ok: true, maSv, maMon, trangThai });
   } catch (err) {
+    if (err instanceof StatusInputError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
     console.error("[api:exam-status] Không lưu được trạng thái.", err);
-    return NextResponse.json({ error: "Không lưu được trạng thái." }, { status: 503 });
+    return NextResponse.json(
+      { error: "Không lưu được trạng thái. Vui lòng thử lại." },
+      { status: 503 },
+    );
   }
 }
 

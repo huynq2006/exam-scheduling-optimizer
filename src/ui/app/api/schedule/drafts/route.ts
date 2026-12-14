@@ -23,16 +23,38 @@ async function loadDrafts(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   if (id !== null) {
     if (!/^[1-9][0-9]*$/.test(id)) return NextResponse.json({error:"Mã phương án sai."},{status:400});
+    if (new URL(req.url).searchParams.get("changes") === "1") {
+      const changes = await query(`WITH current_seats AS (
+        SELECT l.ma_mon,l.ma_phong,l.ma_khung,d.ma_sv,d.so_may,k.ngay_thi,k.gio_bat_dau,r.loai_phong
+        FROM lich_thi l JOIN phuong_an p USING(ma_pa) JOIN dang_ky_thi d USING(ma_lich)
+        JOIN khung_gio k USING(ma_khung) JOIN phong_may r USING(ma_phong) WHERE p.cong_bo=1
+      )
+      SELECT d.ma_sv AS student,sv.ho_ten AS studentName,l.ma_mon AS subject,
+        CONCAT(DATE_FORMAT(a.ngay_thi,'%d/%m/%Y'), ' ', TIME_FORMAT(a.gio_bat_dau,'%H:%i'),' · ',a.ma_phong,
+               IF(a.loai_phong='Classroom',' · Ghế ',' · Máy '),a.so_may) AS previous,
+        CONCAT(DATE_FORMAT(k.ngay_thi,'%d/%m/%Y'),' ',TIME_FORMAT(k.gio_bat_dau,'%H:%i'),' · ',l.ma_phong,
+               IF(r.loai_phong='Classroom',' · Ghế ',' · Máy '),d.so_may) AS next,
+        IF(a.ma_khung=l.ma_khung AND a.ma_phong=l.ma_phong AND a.so_may<>d.so_may,1,0) AS seatOnly
+      FROM lich_thi l JOIN phuong_an p USING(ma_pa) JOIN dang_ky_thi d USING(ma_lich)
+      JOIN sinh_vien sv ON sv.ma_sv=d.ma_sv
+      JOIN khung_gio k USING(ma_khung) JOIN phong_may r USING(ma_phong)
+      LEFT JOIN current_seats a ON a.ma_sv=d.ma_sv AND a.ma_mon=l.ma_mon
+      WHERE p.ma_pa=? AND p.trang_thai='CHO_DUYET'
+        AND (a.ma_sv IS NULL OR a.ma_khung<>l.ma_khung OR a.ma_phong<>l.ma_phong OR a.so_may<>d.so_may)
+      ORDER BY d.ma_sv,l.ma_mon`,[Number(id)],"master");
+      return NextResponse.json(changes);
+    }
     const sessions = await query(`SELECT l.ma_lich AS id,l.ma_mon AS subject,l.ma_phong AS room,
-        k.ngay_thi AS day,k.gio_bat_dau AS start,k.gio_ket_thuc AS finish,COUNT(*) AS total
+        DATE_FORMAT(k.ngay_thi,'%Y-%m-%d') AS day,k.gio_bat_dau AS start,k.gio_ket_thuc AS finish,COUNT(*) AS total
       FROM lich_thi l JOIN phuong_an p USING(ma_pa) JOIN dang_ky_thi d USING(ma_lich)
       JOIN khung_gio k USING(ma_khung) WHERE p.ma_pa=? AND p.trang_thai='CHO_DUYET'
       GROUP BY l.ma_lich,l.ma_mon,l.ma_phong,k.ngay_thi,k.gio_bat_dau,k.gio_ket_thuc
       ORDER BY k.ngay_thi,k.gio_bat_dau,l.ma_phong`,[Number(id)],"master");
     return NextResponse.json(sessions);
   }
+  const includePublished = new URL(req.url).searchParams.get("baseline") === "1";
   const rows = await query(`WITH seats AS (
-    SELECT l.ma_pa,l.ma_mon,l.ma_khung,l.ma_phong,d.ma_sv,k.ngay_thi,k.gio_bat_dau,k.gio_ket_thuc,l.ma_lich
+    SELECT l.ma_pa,l.ma_mon,l.ma_khung,l.ma_phong,d.ma_sv,d.so_may,k.ngay_thi,k.gio_bat_dau,k.gio_ket_thuc,l.ma_lich
     FROM lich_thi l JOIN dang_ky_thi d USING(ma_lich) JOIN khung_gio k USING(ma_khung)
   ), active AS (SELECT s.* FROM seats s JOIN phuong_an p USING(ma_pa) WHERE p.cong_bo=1)
   , visits AS (
@@ -50,15 +72,16 @@ async function loadDrafts(req: Request) {
     SELECT ma_pa,SUM(SUM(delta)) OVER (PARTITION BY ma_pa,ngay_thi ORDER BY at_time) AS concurrent_rooms
     FROM events GROUP BY ma_pa,ngay_thi,at_time
   ), peak AS (SELECT ma_pa,MAX(concurrent_rooms) AS peakRooms FROM utilization GROUP BY ma_pa)
-  SELECT p.ma_pa AS id,p.ten_pa AS title,MAX(q.dailyExcess) AS dailyExcess,MAX(q.shortRest) AS shortRest,
-    MAX(peak.peakRooms) AS peakRooms,COUNT(DISTINCT s.ma_lich) AS roomSessions, CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(p.ghi_chu,':',2),':',-1) AS UNSIGNED) AS base,COUNT(*) AS total,COUNT(DISTINCT s.ma_phong) AS rooms,
+  SELECT p.ma_pa AS id,p.ten_pa AS title,DATE_FORMAT(p.tao_luc,'%d/%m/%Y %H:%i') AS created,MAX(q.dailyExcess) AS dailyExcess,MAX(q.shortRest) AS shortRest,
+    MAX(peak.peakRooms) AS peakRooms,COUNT(DISTINCT s.ma_lich) AS roomSessions, IF(p.cong_bo=1,0,CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(p.ghi_chu,':',2),':',-1) AS UNSIGNED)) AS base,COUNT(*) AS total,COUNT(DISTINCT s.ma_phong) AS rooms,
     SUM(IF(a.ngay_thi<>s.ngay_thi,1,0)) AS days,
     SUM(IF(a.ngay_thi=s.ngay_thi AND a.ma_khung<>s.ma_khung,1,0)) AS times,
-    SUM(IF(a.ma_khung=s.ma_khung AND a.ma_phong<>s.ma_phong,1,0)) AS roomsOnly
+    SUM(IF(a.ma_khung=s.ma_khung AND a.ma_phong<>s.ma_phong,1,0)) AS roomsOnly,
+    SUM(IF(a.ma_khung=s.ma_khung AND a.ma_phong=s.ma_phong AND a.so_may<>s.so_may,1,0)) AS seatsOnly
     FROM phuong_an p JOIN seats s USING(ma_pa) JOIN quality q USING(ma_pa) JOIN peak USING(ma_pa)
     LEFT JOIN active a ON a.ma_sv=s.ma_sv AND a.ma_mon=s.ma_mon
-    WHERE p.trang_thai='CHO_DUYET' AND p.ghi_chu LIKE 'draft:%'
-    GROUP BY p.ma_pa ORDER BY p.ma_pa DESC`, [], "master");
+    WHERE (p.trang_thai='CHO_DUYET' AND p.ghi_chu LIKE 'draft:%') OR (?=1 AND p.cong_bo=1)
+    GROUP BY p.ma_pa ORDER BY p.ma_pa DESC`, [includePublished ? 1 : 0], "master");
   return NextResponse.json(rows);
 }
 

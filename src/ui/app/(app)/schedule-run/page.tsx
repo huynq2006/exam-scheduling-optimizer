@@ -1,100 +1,81 @@
 "use client";
-
-import { useEffect, useMemo, useState } from "react";
+import { PAGE_TITLES } from "@/lib/page-titles";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import {
-  AlertCircle,
-  ArrowRight,
-  CalendarDays,
-  DoorOpen,
-  GraduationCap,
-  Loader2,
-  Play,
-  Users,
-} from "lucide-react";
-import type { PublishedSchedule } from "@/lib/types";
-import { useApp } from "@/lib/store";
+import { ArrowRight, Check, Play, Loader2 } from "lucide-react";
 import { useDataset } from "@/lib/dataset";
-import { formatDateTime } from "@/lib/utils";
-import { statusOf, summarizeResult } from "@/lib/labels";
+import { useApp } from "@/lib/store";
+import { checkExams } from "@/lib/check-exams";
+import { SCHEDULING_PROFILES, profileName } from "@/lib/data";
+import { formatDateTime, HINH_THUC_LABEL } from "@/lib/utils";
+import { statusOf } from "@/lib/labels";
+import type { SolverParams } from "@/lib/types";
 import {
-  Badge,
   Button,
   Card,
   CardHeader,
+  Field,
   PageHeader,
+  Badge,
   Stat,
+  inputClass,
+  selectClass,
 } from "@/components/ui";
 
-export default function SolvePage() {
+export default function CreatePlan() {
+  const data = useDataset();
   const { params, saveParams, runSolver, result, clearResult } = useApp();
-  const { subjects: SUBJECTS, rooms: ROOMS, slots: SLOTS, enrollment: ENROLLMENT, loading, error: dataError, reload } = useDataset();
-  const [running, setRunning] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [draft, setDraft] = useState(params);
   /** Thuật toán dùng cho lần xếp này: "both" (mặc định, chạy song song), CP-SAT hoặc GA. */
-  const [algorithm, setAlgorithm] = useState<"cp-sat" | "ga" | "both">(params.algorithm ?? "both");
-
-  const sameSlot = useMemo(
-    () => params.sameSlot ?? SUBJECTS.filter((s) => s.hinhThuc === "Paper").map((s) => s.maMon),
-    [params.sameSlot, SUBJECTS],
+  const algorithm = draft.algorithm ?? "both";
+  const [query, setQuery] = useState("");
+  const [mode, setMode] = useState("");
+  const [created, setCreated] = useState(false);
+  useEffect(() => setQuery(new URLSearchParams(location.search).get("subject") ?? ""), []);
+  const [running, setRunning] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!running) return;
+    const start = Date.now();
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+  const SUBJECTS = data.subjects;
+  const sameSlot = draft.sameSlot ?? SUBJECTS.filter((s) => s.hinhThuc === "Paper").map((s) => s.maMon);
+  const { courses, blocked, errors, issues, warnings } = checkExams(data, sameSlot);
+  const filtered = courses.filter(
+    ({ subject: s }) =>
+      (!mode || mode === s.hinhThuc) &&
+      (s.maMon + " " + s.tenMon).toLowerCase().includes(query.trim().toLowerCase()),
   );
-  const [published,setPublished] = useState<PublishedSchedule | null>(null);
-  const [incident,setIncident] = useState(0);
-  const [local,setLocal] = useState(true);
-  const [drafts,setDrafts] = useState<{id:number;title:string;dailyExcess:number;shortRest:number;roomSessions:number;peakRooms:number;base:number; total:number;rooms:number;days:number;times:number;roomsOnly:number}[]>([]);
-  const [preview,setPreview] = useState<{id:number;subject:string;room:string;day:string;start:string;finish:string;total:number}[]>([]);
-  const [previewId,setPreviewId] = useState(0);
-  async function viewDraft(id:number) {
-    try {
-      const r = await fetch("/api/schedule/drafts?id="+id,{cache:"no-store"});
-      if (!r.ok) throw new Error("Không tải được lịch nháp.");
-      setPreview(await r.json()); setPreviewId(id);
-    } catch(e) {setError((e as Error).message)}
+  const examDays = new Set(data.slots.map((s) => s.ngayThi)).size;
+  const scheduledSubjects = new Set(result?.sessions.map((s) => s.maMon)).size;
+  const dirty = JSON.stringify(draft) !== JSON.stringify(params);
+  function update<K extends keyof SolverParams>(key: K, value: SolverParams[K]) {
+    setDraft((current) => ({ ...current, [key]: value }));
+    setMessage("");
+    setError("");
   }
-  async function refresh() {
-    const [a,b] = await Promise.all(["drafts","published"].map(path => fetch("/api/schedule/"+path,{cache:"no-store"})));
-    if (!a.ok || !b.ok) throw new Error("Không tải được danh sách phương án.");
-    setDrafts(await a.json()); setPublished(await b.json());
+  function mark(codes: string[], checked: boolean) {
+    const selected = new Set(sameSlot);
+    for (const code of codes)
+      if (checked) selected.add(code);
+      else selected.delete(code);
+    update("sameSlot", [...selected]);
   }
-  useEffect(() => { refresh().catch(e => setError(e.message)); },[]);
-  async function publish(id:number) {
-    if (!window.confirm(`Công bố phương án #${id} cho sinh viên?`)) return;
-    setRunning(true); setError(null); setSuccess(null);
-    try {
-      const r = await fetch("/api/schedule/drafts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})});
-      if (!r.ok) throw new Error((await r.json()).error);
-      setSuccess(`Đã công bố phương án #${id}.`); setIncident(0); setPreviewId(0); await refresh();
-    } catch(e) {setError((e as Error).message)} finally {setRunning(false)}
-  }
-
-  const working = useMemo(() => ROOMS.filter((r) => r.tinhTrang === "Working"), [ROOMS]);
-  const examDays = useMemo(() => new Set(SLOTS.map((s) => s.ngayThi)).size, [SLOTS]);
-
-  // Danh sách ca của phương án đang công bố có thể vài trăm dòng: chỉ dựng lại
-  // khi dữ liệu đổi, không dựng lại mỗi lần bấm đổi tab thuật toán.
-  const incidentOptions = useMemo(
-    () =>
-      (published?.sessions ?? []).map((s) => {
-        const t = SLOTS.find((slot) => slot.maKhung === s.maKhung);
-        return (
-          <option key={s.maLich} value={s.maLich}>
-            {s.maPhong} · {t?.ngayThi} {t?.gioBd} · {s.maMon}
-          </option>
-        );
-      }),
-    [published, SLOTS],
-  );
-
-  const missing = [
-    !SUBJECTS.length && "học phần",
-    !working.length && "phòng đang hoạt động",
-    !SLOTS.length && "khung giờ thi",
-    !ENROLLMENT.length && "lượt đăng ký môn",
-  ].filter(Boolean);
-
-  async function solve() {
-    if (running || missing.length) return;
+  async function submit(run: boolean) {
+    if (running || (run && blocked)) return;
+    setCreated(false);
+    saveParams(draft);
+    setError("");
+    if (!run) {
+      setMessage("Đã lưu cấu hình trên trình duyệt này.");
+      return;
+    }
+    setMessage("");
+    setSeconds(0);
     const algoName =
       algorithm === "both"
         ? "CẢ HAI thuật toán (CP-SAT và GA chạy song song)"
@@ -110,235 +91,414 @@ export default function SolvePage() {
     )
       return;
     setRunning(true);
-    setError(null);
-    setSuccess(null);
-    const outcome = await runSolver({
-      ...params,
-      sameSlot,
-      incident,
-      localRepair: !!incident && local,
-      algorithm,
-      gaPopulation: params.gaPopulation ?? 40,
-    });
-    if (!outcome.ok) setError(outcome.message);
-    else {setSuccess(outcome.message); await refresh().catch(e => setError(e.message));}
-    setRunning(false);
+    try {
+      const response = await runSolver({
+        ...draft,
+        sameSlot,
+        algorithm,
+        gaPopulation: draft.gaPopulation ?? 40,
+      });
+      if (response.ok) {
+        setCreated(true);
+        setMessage(response.message);
+      } else setError(response.message);
+    } finally {
+      setRunning(false);
+    }
   }
-
-  const scheduledSubjects = useMemo(
-    () => (result ? new Set(result.sessions.map((s) => s.maMon)).size : 0),
-    [result],
-  );
-
-  if (loading) {
-    return (
-      <>
-        <PageHeader eyebrow="Xếp lịch" title="Xếp lịch thi" desc="Đang tải dữ liệu…" />
-        <Card>
-          <p className="py-10 text-center text-[13px] text-ink-500">Đang tải dữ liệu…</p>
-        </Card>
-      </>
-    );
-  }
-
-  if (dataError) {
-    return (
-      <>
-        <PageHeader eyebrow="Xếp lịch" title="Xếp lịch thi" desc="Không đọc được dữ liệu." />
-        <Card>
-          <div className="py-8 text-center">
-            <p className="text-[13px] font-medium text-rose-700">Không kết nối được cơ sở dữ liệu</p>
-            <p className="mx-auto mt-2 max-w-lg text-[12.5px] leading-relaxed text-ink-500">{dataError}</p>
-            <Button variant="secondary" size="sm" className="mt-4" onClick={reload}>
-              Thử lại
-            </Button>
-          </div>
-        </Card>
-      </>
-    );
-  }
-
+  if (data.loading) return <p>Đang tải dữ liệu…</p>;
+  if (data.error) return <Button onClick={data.reload}>Không tải được dữ liệu. Thử lại</Button>;
   return (
     <>
       <PageHeader
-        eyebrow="Xếp lịch"
-        title="Xếp lịch thi"
-        desc="Kiểm tra dữ liệu bên dưới trước khi chạy."
+        eyebrow="Lập và duyệt lịch"
+        title={PAGE_TITLES["schedule-run"]}
+        desc="Kết quả được lưu thành bản nháp. Sinh viên chỉ thấy lịch sau khi công bố."
+        action={
+          <Link className="text-sm font-medium text-accent-700" href="/review">
+            Xem phương án chờ duyệt →
+          </Link>
+        }
       />
-
-      <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
-        <Card>
-          <CardHeader
-            title="Chạy xếp lịch"
-            desc="Xếp thử để xem và so sánh phương án trước khi công bố."
-          />
-
-          <p className="mt-4 text-[13px] text-ink-600">
-            Thời gian chạy tối đa: {params.timeLimit} giây.{" "}
-            <Link href="/schedule-settings" className="font-medium text-accent-700 underline">
-              Đổi cấu hình xếp lịch
-            </Link>
-          </p>
-
-          <details className="mt-4"><summary>Quy định chia ca theo học phần</summary>
-            <p className="my-2 text-sm">Chọn môn bắt buộc thi cùng giờ. Các môn còn lại được phép tách ca.</p>
-            {SUBJECTS.map(s => <label key={s.maMon} className="block text-sm"><input type="checkbox" checked={sameSlot.includes(s.maMon)}
-              onChange={e => {
-                const selection = e.target.checked ? [...sameSlot,s.maMon] : sameSlot.filter(c => c!==s.maMon);
-                saveParams({...params,sameSlot:selection});
-              }}/> {s.tenMon}</label>)}
-          </details>
-          <label className="mt-4 block text-sm">Phòng gặp sự cố trong lịch đang công bố
-            <select className="block w-full border p-2" value={incident} onChange={e=>setIncident(Number(e.target.value))}>
-              <option value={0}>Không có sự cố</option>{incidentOptions}</select></label>
-          {!!incident && <label><input type="checkbox" checked={local} onChange={e=>setLocal(e.target.checked)}/> Chỉ chuyển nhóm bị ảnh hưởng (bỏ chọn để xếp lại toàn kỳ)</label>}
-          <div className="mt-4">
-            <p className="text-[11.5px] font-medium uppercase tracking-wide text-ink-400">
-              Thuật toán xếp lịch
-            </p>
-            <div className="mt-2 inline-flex flex-wrap rounded-lg border border-ink-200 bg-ink-50 p-1">
-              {[
-                { key: "both" as const, label: "Cả hai", hint: "chạy song song · khuyên dùng" },
-                { key: "cp-sat" as const, label: "CP-SAT", hint: "tối ưu, có chứng nhận" },
-                { key: "ga" as const, label: "GA", hint: "đối chứng, không chứng nhận" },
-              ].map((option) => (
+      <form
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
+        }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit((e.nativeEvent as SubmitEvent).submitter?.id === "run");
+        }}
+      >
+        <fieldset disabled={running} className="min-w-0">
+          <h2 className="mb-3 text-base font-semibold text-ink-900">Mục tiêu xếp lịch</h2>
+          <div className="grid gap-3 sm:grid-cols-3 mb-4">
+            {SCHEDULING_PROFILES.map((p) => {
+              const active = profileName(draft) === p.title;
+              return (
                 <button
-                  key={option.key}
                   type="button"
-                  onClick={() => setAlgorithm(option.key)}
-                  aria-pressed={algorithm === option.key}
-                  className={`rounded-md px-3 py-1.5 text-[12.5px] font-medium transition ${
-                    algorithm === option.key
-                      ? "bg-white text-ink-900 shadow-sm ring-1 ring-ink-200"
-                      : "text-ink-500 hover:text-ink-700"
-                  }`}
+                  key={p.title}
+                  aria-pressed={active}
+                  className={
+                    "focus-ring rounded-xl p-4 border text-left " +
+                    (active
+                      ? "bg-accent-50 border-accent-500 ring-1 ring-accent-500"
+                      : "border-ink-200 bg-white hover:border-accent-300")
+                  }
+                  onClick={() => {
+                    setDraft({ ...draft, ...p.weights });
+                    setMessage("");
+                    setError("");
+                  }}
                 >
-                  {option.label}
-                  <span className="ml-1.5 text-[10.5px] font-normal text-ink-400">{option.hint}</span>
+                  <strong className="flex justify-between text-sm">
+                    {p.title}
+                    {active && <Check size={17} />}
+                  </strong>
+                  <p className="text-[13px] mt-2 text-ink-600">{p.desc}</p>
                 </button>
-              ))}
-            </div>
-            {algorithm === "ga" ? (
-              <p className="mt-2 max-w-xl text-[11.5px] leading-relaxed text-amber-700">
-                GA là thuật toán đối chứng: phương án vẫn được kiểm tra bằng <code>v_vi_pham</code> và công
-                bố như bình thường, nhưng <strong>không có cận dưới</strong> nên không chứng minh được tối ưu.
-                Muốn biết GA hơn/kém CP-SAT ở đâu, bấm &ldquo;So sánh hiệu năng&rdquo; bên dưới.
-              </p>
-            ) : null}
+              );
+            })}
           </div>
-
-          {missing.length ? (
-            <p id="missing-schedule-inputs" role="status" className="mt-4 text-[13px] text-amber-700">
-              Chưa thể xếp lịch vì thiếu {missing.join(", ")}.{" "}
-              <Link href="/exam-data" className="underline">Mở Dữ liệu kỳ thi</Link>
-            </p>
-          ) : null}
-          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-ink-100 pt-4">
-            <Button variant="primary" onClick={solve} disabled={running || missing.length > 0} aria-describedby={missing.length ? "missing-schedule-inputs" : undefined}>
-              {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-              {running
-                ? algorithm === "both"
-                  ? "Đang chạy 2 thuật toán…"
-                  : "Đang xếp lịch…"
-                : algorithm === "both"
-                  ? "Tạo bản nháp (chạy cả 2 thuật toán)"
-                  : algorithm === "ga"
-                    ? "Tạo bản nháp bằng GA"
-                    : "Tạo bản nháp"}
-            </Button>
-            <Link href="/algorithm-compare?auto=1">
-              <Button variant="secondary" size="sm">
-                So sánh hiệu năng
-                <ArrowRight className="h-3.5 w-3.5" />
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_310px] items-start">
+            <Card>
+              <CardHeader
+                title="Học phần yêu cầu thi cùng giờ"
+                desc="Với mỗi môn được chọn, tất cả sinh viên thi cùng giờ, có thể ở nhiều phòng. Các môn còn lại được phép tách ca."
+              />
+              <div className="flex flex-wrap gap-2 my-3">
+                <input
+                  aria-label="Tìm học phần"
+                  placeholder="Tên hoặc mã học phần"
+                  className={inputClass + " flex-1 min-w-40"}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {(query || mode) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setQuery("");
+                      setMode("");
+                    }}
+                  >
+                    Bỏ lọc
+                  </Button>
+                )}
+                <select
+                  aria-label="Hình thức thi"
+                  className={selectClass + " sm:max-w-48"}
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value)}
+                >
+                  <option value="">Mọi hình thức</option>
+                  {Object.entries(HINH_THUC_LABEL).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-center gap-2 bg-ink-50 p-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  disabled={!filtered.length}
+                  checked={filtered.length > 0 && filtered.every((c) => c.common)}
+                  onChange={(e) =>
+                    mark(
+                      filtered.map((c) => c.subject.maMon),
+                      e.target.checked,
+                    )
+                  }
+                />
+                Chọn cả {filtered.length} môn đang hiển thị
+              </label>
+              <div className="max-h-64 overflow-auto divide-y divide-ink-100">
+                {filtered.map(({ subject: s, common, count, capacity, error, warning }) => (
+                  <label
+                    key={s.maMon}
+                    className="flex items-center gap-3 py-2 px-2 cursor-pointer hover:bg-accent-50 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={common}
+                      onChange={(e) => mark([s.maMon], e.target.checked)}
+                    />
+                    <span className="flex-1">
+                      {s.tenMon}
+                      <small className="block text-ink-500">
+                        {s.maMon} · {HINH_THUC_LABEL[s.hinhThuc]}
+                      </small>
+                      {(error || warning) && (
+                        <span className={error ? "text-rose-700" : "text-amber-700"}>{error || warning}</span>
+                      )}
+                    </span>
+                    <span className="text-right text-xs">
+                      {count} sinh viên<small className="block text-xs text-ink-600">{capacity} chỗ/ca</small>
+                    </span>
+                  </label>
+                ))}
+                {!filtered.length && <p className="py-3 text-sm">Không tìm thấy học phần.</p>}
+              </div>
+            </Card>
+            <Card className="space-y-3 text-sm">
+              <CardHeader title="Thông tin phương án" />
+              {Object.entries({
+                "Mục tiêu": profileName(draft),
+                "Thi cùng giờ": courses.filter((c) => c.common).length + " / " + courses.length + " môn",
+                "Đăng ký": data.enrollment.length + " lượt",
+                "Thời gian thi": examDays + " ngày · " + data.slots.length + " ca",
+                "Giới hạn chạy": draft.timeLimit + " giây",
+              }).map(([label, v]) => (
+                <div key={label} className="flex justify-between gap-2">
+                  <span className="text-ink-500">{label}</span>
+                  <strong className="text-right font-medium">{v}</strong>
+                </div>
+              ))}
+              <div className="border-t pt-3">
+                <Badge tone={blocked ? "danger" : warnings.length ? "warning" : "success"}>
+                  {blocked
+                    ? issues.length + errors.length + " lỗi cần xử lý"
+                    : warnings.length
+                      ? warnings.length + " cảnh báo"
+                      : "Đã kiểm tra phòng và ca"}
+                </Badge>
+                <div aria-live="polite" className="max-h-40 overflow-auto">
+                  {issues.map((line, i) => (
+                    <p className="mt-2 text-rose-700" key={i}>
+                      {line}
+                    </p>
+                  ))}
+                  {errors.map((c) => (
+                    <div key={c.subject.maMon} className="mt-2">
+                      <strong>{c.subject.tenMon}</strong>
+                      <p className={c.error ? "text-rose-700" : "text-amber-800"}>{c.error || c.warning}</p>
+                      {c.canSplit ? (
+                        <>
+                          <p>Chỉ chia ca nếu quy định của môn cho phép.</p>
+                          <Button
+                            size="sm"
+                            type="button"
+                            className="mt-2"
+                            onClick={() => mark([c.subject.maMon], false)}
+                          >
+                            Cho phép chia ca · {c.subject.maMon}
+                          </Button>
+                        </>
+                      ) : (
+                        <p>{c.advice}</p>
+                      )}
+                    </div>
+                  ))}
+                  {!!warnings.length && (
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-amber-800">Xem lưu ý trước khi chạy</summary>
+                      {warnings.map((c) => (
+                        <p key={c.subject.maMon} className="mt-2">
+                          {c.subject.tenMon} · {c.warning}. {c.advice}
+                        </p>
+                      ))}
+                    </details>
+                  )}
+                </div>
+                {(blocked && !errors.every((c) => c.canSplit)) || issues.length > 0 ? (
+                  <Link className="mt-2 block text-accent-700 underline" href="/exam-data">
+                    Đối chiếu dữ liệu kỳ thi
+                  </Link>
+                ) : null}
+                {dirty && <p className="mt-2 text-ink-600">Thiết lập mới chưa lưu.</p>}
+              </div>
+              <div className="border-t pt-3">
+                <p className="text-[11.5px] font-medium uppercase tracking-wide text-ink-400">
+                  Thuật toán xếp lịch
+                </p>
+                <div className="mt-2 inline-flex flex-wrap rounded-lg border border-ink-200 bg-ink-50 p-1">
+                  {[
+                    { key: "both" as const, label: "Cả hai", hint: "chạy song song · khuyên dùng" },
+                    { key: "cp-sat" as const, label: "CP-SAT", hint: "tối ưu, có chứng nhận" },
+                    { key: "ga" as const, label: "GA", hint: "đối chứng, không chứng nhận" },
+                  ].map((option) => (
+                    <button
+                      key={option.key}
+                      type="button"
+                      onClick={() => update("algorithm", option.key)}
+                      aria-pressed={algorithm === option.key}
+                      className={`rounded-md px-3 py-1.5 text-[12.5px] font-medium transition ${
+                        algorithm === option.key
+                          ? "bg-white text-ink-900 shadow-sm ring-1 ring-ink-200"
+                          : "text-ink-500 hover:text-ink-700"
+                      }`}
+                    >
+                      {option.label}
+                      <span className="ml-1.5 text-[10.5px] font-normal text-ink-400">{option.hint}</span>
+                    </button>
+                  ))}
+                </div>
+                {algorithm === "ga" ? (
+                  <p className="mt-2 max-w-xl text-[11.5px] leading-relaxed text-amber-700">
+                    GA là thuật toán đối chứng: phương án vẫn được kiểm tra bằng <code>v_vi_pham</code> và công
+                    bố như bình thường, nhưng <strong>không có cận dưới</strong> nên không chứng minh được tối ưu.
+                    Muốn biết GA hơn/kém CP-SAT ở đâu, bấm &ldquo;So sánh hiệu năng&rdquo; bên dưới.
+                  </p>
+                ) : null}
+              </div>
+              <Button
+                id="run"
+                type="submit"
+                className="w-full"
+                variant="primary"
+                disabled={blocked || running}
+              >
+                {running ? <Loader2 className="animate-spin" size={16} /> : <Play size={16} />}
+                {running
+                  ? "Đang xử lý · " + seconds + " giây"
+                  : algorithm === "both"
+                    ? "Xếp lịch cả 2 thuật toán và lưu bản nháp"
+                    : algorithm === "ga"
+                      ? "Xếp lịch bằng GA và lưu bản nháp"
+                      : "Xếp lịch và lưu bản nháp"}
               </Button>
-            </Link>
-            <Link href="/published-schedule" className="ml-auto">
-                <Button variant="secondary" size="sm">
-                  Xem lịch công bố
+              <Link href="/algorithm-compare?auto=1">
+                <Button type="button" variant="secondary" size="sm" className="w-full">
+                  So sánh hiệu năng
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               </Link>
+              {dirty && (
+                <Button type="submit" className="w-full">
+                  Lưu thiết lập trên máy này
+                </Button>
+              )}
+              {dirty && (
+                <Button type="button" variant="ghost" onClick={() => setDraft(params)}>
+                  Khôi phục thiết lập đã lưu
+                </Button>
+              )}
+              {error && (
+                <p role="alert" className="text-rose-700">
+                  {error}
+                </p>
+              )}
+              {message && (
+                <p role="status" className="text-emerald-800">
+                  {message}{" "}
+                  {created && (
+                    <Link href="/review" className="underline">
+                      Duyệt và công bố lịch thi
+                    </Link>
+                  )}
+                </p>
+              )}
+            </Card>
           </div>
+          <details
+            className="mt-4"
+            onInvalidCapture={(e) => {
+              e.currentTarget.open = true;
+            }}
+          >
+            <summary className="mb-3 cursor-pointer text-sm font-semibold text-ink-700">
+              Cấu hình nâng cao
+            </summary>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card>
+                <CardHeader title="Trọng số tối ưu" desc="Đặt số cao hơn để tăng mức ưu tiên. Đặt 0 để bỏ qua." />
+                <div className="mt-4 space-y-4">
+                  <Field
+                    label="Thi quá hai môn trong ngày"
+                    hint="Mỗi môn kể từ môn thứ ba của một sinh viên trong ngày."
+                  >
+                    <input
+                      type="number"
+                      step={0.5}
+                      min={0}
+                      className={inputClass}
+                      required
+                      value={draft.dailyWeight}
+                      onChange={(e) => update("dailyWeight", Number(e.target.value))}
+                    />
+                  </Field>
+                  <Field label="Nghỉ dưới một giờ" hint="Hai bài kế tiếp trong ngày cách nhau dưới 60 phút.">
+                    <input
+                      type="number"
+                      step={0.5}
+                      min={0}
+                      className={inputClass}
+                      required
+                      value={draft.restWeight}
+                      onChange={(e) => update("restWeight", Number(e.target.value))}
+                    />
+                  </Field>
+                  <Field
+                    label="Số lượt sử dụng phòng"
+                    hint="Mỗi lần dùng một phòng cho một ca thi được tính là một lượt."
+                  >
+                    <input
+                      type="number"
+                      step={0.5}
+                      min={0}
+                      className={inputClass}
+                      required
+                      value={draft.roomWeight}
+                      onChange={(e) => update("roomWeight", Number(e.target.value))}
+                    />
+                  </Field>
+                  <p>Hệ thống chỉ lưu bản nháp khi đã xếp đủ lượt đăng ký.</p>
+                </div>
+              </Card>
 
-          {error ? (
-            <div className="mt-4 flex items-start gap-2.5 rounded-lg bg-rose-50 px-3.5 py-2.5 text-[12.5px] text-rose-800 ring-1 ring-inset ring-rose-200">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span className="flex-1 leading-relaxed">{error}</span>
+              <Card>
+                <CardHeader title="Thiết lập bộ giải" desc="Đặt thời gian tối đa cho một lần chạy." />
+                <div className="mt-4 space-y-4">
+                  <Field label="Thời gian chạy tối đa (giây)" hint="Càng lâu càng có cơ hội tìm lịch gọn hơn.">
+                    <input
+                      type="number"
+                      min={1}
+                      max={600}
+                      className={inputClass}
+                      required
+                      value={draft.timeLimit}
+                      onChange={(e) => update("timeLimit", Number(e.target.value))}
+                    />
+                  </Field>
+                  <Field label="Số luồng xử lý" hint="Có thể giữ giá trị mặc định.">
+                    <input
+                      type="number"
+                      min={1}
+                      max={32}
+                      className={inputClass}
+                      required
+                      value={draft.workers}
+                      onChange={(e) => update("workers", Number(e.target.value))}
+                    />
+                  </Field>
+                  <Field
+                    label="Giá trị khởi tạo (seed)"
+                    hint="Đổi giá trị để thử cách xếp khác trên cùng dữ liệu."
+                  >
+                    <input
+                      type="number"
+                      className={inputClass}
+                      required
+                      value={draft.seed}
+                      onChange={(e) => update("seed", Number(e.target.value))}
+                    />
+                  </Field>
+                </div>
+              </Card>
             </div>
-          ) : null}
-          {success ? (
-            <p className="mt-4 rounded-lg bg-emerald-50 px-3.5 py-2.5 text-[12.5px] text-emerald-800 ring-1 ring-inset ring-emerald-200">
-              {success}
-            </p>
-          ) : null}
-        </Card>
-
-        <Card>
-          <CardHeader
-            title="Dữ liệu sẽ đưa vào xếp lịch"
-          />
-          <ul className="mt-4 space-y-2.5">
-            {[
-              {
-                label: "Học phần cần xếp",
-                value: `${SUBJECTS.length} học phần`,
-                icon: <GraduationCap className="h-3.5 w-3.5" />,
-              },
-              {
-                label: "Phòng thi dùng được",
-                value: `${working.length} phòng`,
-                icon: <DoorOpen className="h-3.5 w-3.5" />,
-              },
-              {
-                label: "Ngày thi",
-                value: `${examDays} ngày · 4 ca/ngày`,
-                icon: <CalendarDays className="h-3.5 w-3.5" />,
-              },
-              {
-                label: "Lượt đăng ký môn",
-                value: `${ENROLLMENT.length} lượt`,
-                icon: <Users className="h-3.5 w-3.5" />,
-              },
-            ].map((r) => (
-              <li
-                key={r.label}
-                className="flex items-center justify-between rounded-lg border border-ink-200 px-3 py-2"
-              >
-                <span className="flex items-center gap-2 text-[12.5px] text-ink-600">
-                  <span className="text-ink-400">{r.icon}</span>
-                  {r.label}
-                </span>
-                <span className="tabular-nums text-[13px] font-semibold text-ink-900">{r.value}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-3 text-[11.5px] leading-relaxed text-ink-400">
-            Nếu dữ liệu chưa đúng, vào mục &ldquo;Dữ liệu xếp lịch&rdquo; để xem chi tiết.
-          </p>
-        </Card>
-      </div>
-
-      <Card className="mt-4"><CardHeader title="Phương án chờ duyệt" desc={`So với lịch đang công bố ${published ? "#"+published.maPa : "(chưa có)"}.`}/>
-        {!drafts.length && <p>Chưa có bản nháp.</p>}
-        {drafts.map(d=><div className="flex flex-wrap items-center gap-3 border-b py-3 text-sm" key={d.id}>
-          <strong>#{d.id} · {d.title}</strong><span>{d.total} lượt · {d.roomSessions} ca phòng · cao điểm {d.peakRooms} phòng</span>
-          <span>{d.dailyExcess} lượt vượt hai môn/ngày · {d.shortRest} lượt nghỉ dưới 60 phút</span>
-          {published && <span>{d.days} đổi ngày · {d.times} đổi ca cùng ngày · {d.roomsOnly} chỉ đổi phòng</span>}
-          <Button variant="secondary" size="sm" onClick={()=>viewDraft(d.id)}>Xem ca thi</Button>
-          <Button size="sm" disabled={running || d.base !== (published?.maPa ?? 0)} onClick={()=>publish(d.id)}>{d.base === (published?.maPa ?? 0) ? "Duyệt và công bố" : "Lịch gốc đã thay đổi"}</Button></div>)}
-        {!!previewId && <div className="mt-3"><h3>Ca thi trong phương án #{previewId}</h3>
-          <table className="table-base"><thead><tr><th>Ngày</th><th>Giờ</th><th>Môn</th><th>Phòng</th><th>Sĩ số</th></tr></thead>
-          <tbody>{preview.map(s=><tr key={s.id}><td>{s.day}</td><td>{s.start} - {s.finish}</td><td>{s.subject}</td><td>{s.room}</td><td>{s.total}</td></tr>)}</tbody></table>
-        </div>}</Card>
-      {result ? (
+          </details>
+        </fieldset>
+      </form>
+      {result && created && !dirty ? (
         <div className="mt-4 animate-rise">
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <Badge tone={statusOf(result.stats.status).tone}>
-              {statusOf(result.stats.status).text}
-            </Badge>
+            <Badge tone={statusOf(result.stats.status).tone}>{statusOf(result.stats.status).text}</Badge>
             <Badge tone="neutral">Thuật toán: {result.stats.algorithm ?? "CP-SAT"}</Badge>
             <span className="text-[12.5px] text-ink-500">
-              Xếp lúc {formatDateTime(result.ranAt)} · mất {result.stats.solveTime.toFixed(1)} giây
+              Xếp lúc {formatDateTime(result.ranAt)} · mất{" "}
+              {result.stats.solveTime.toFixed(1)} giây
             </span>
             <Link href="/algorithm-compare?auto=1" className="ml-auto">
               <Button variant="secondary" size="sm">
@@ -347,27 +507,14 @@ export default function SolvePage() {
               </Button>
             </Link>
             <Button variant="ghost" size="sm" onClick={clearResult}>
-              Xoá kết quả này
+              Đóng phần kết quả
             </Button>
           </div>
 
-          <p className="mb-3 rounded-lg bg-ink-50 px-3.5 py-3 text-[13px] leading-relaxed text-ink-700 ring-1 ring-inset ring-ink-200">
-            {summarizeResult({
-              totalSubjects: SUBJECTS.length,
-              scheduledSubjects,
-              unscheduledSubjects: result.stats.unscheduledSubjects,
-              sessions: result.sessions.length,
-              roomsOpened: result.stats.roomsOpened,
-              days: examDays,
-              studentsPlaced: result.registrations.length,
-              totalStudents: 0,
-            })}
-          </p>
-
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <Stat
-              label="Ca thi đã xếp"
-              value={`${result.sessions.length} ca`}
+              label="Lượt phòng đã xếp"
+              value={`${result.sessions.length} lượt`}
               hint={`Dùng ${result.stats.roomsOpened} phòng`}
               tone="success"
             />
@@ -383,12 +530,12 @@ export default function SolvePage() {
             />
             <Stat
               label="Sinh viên đã có chỗ"
-              value={`${result.registrations.length}`}
+              value={new Set(result.registrations.map((r) => r.maSv)).size}
               hint={`${result.registrations.length} lượt đăng ký được xếp`}
               tone="info"
             />
             <Stat
-              label="Chất lượng phương án"
+              label="Trạng thái bộ giải"
               value={statusOf(result.stats.status).text}
               hint={statusOf(result.stats.status).plain}
               tone={statusOf(result.stats.status).tone}
@@ -397,7 +544,7 @@ export default function SolvePage() {
 
           <details className="mt-3 rounded-lg border border-ink-200 bg-white px-3.5 py-3">
             <summary className="cursor-pointer text-[12px] font-medium text-ink-600">
-              Thông số kỹ thuật của lần chạy
+              Kết quả tối ưu
             </summary>
             <dl className="mt-2.5 grid gap-x-6 gap-y-1.5 text-[11.5px] sm:grid-cols-2">
               {[
@@ -407,7 +554,7 @@ export default function SolvePage() {
                 ["Lượt vượt hai môn/ngày", String(result.stats.dailyExcess ?? "—")],
                 ["Khoảng nghỉ dưới 60 phút", String(result.stats.shortRest ?? "—")],
                 ["Số phòng lúc cao điểm", String(result.stats.peakRooms ?? "—")],
-                ["Số ca phòng", String(result.stats.sessions)],
+                ["Số lượt sử dụng phòng", String(result.stats.sessions)],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-3">
                   <dt className="text-ink-400">{k}</dt>

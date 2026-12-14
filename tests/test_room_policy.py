@@ -3,7 +3,7 @@ from datetime import date, time
 
 import pytest
 
-from scripts.generate_data import generated_exam_schedule, rebalance_sessions
+from scripts.generate_data import generated_exam_schedule, generated_rooms, rebalance_sessions
 from src.algo.exam_scheduler import schedule_cp_sat
 
 
@@ -33,7 +33,18 @@ def schedule(request):
     return run
 
 
-@pytest.mark.parametrize("capacities, expected", [([60], [30]), ([18], [18]), ([60, 60], [20, 30])])
+def test_generated_labs_have_at_most_thirty_machines(monkeypatch):
+    monkeypatch.setattr("scripts.generate_data.random.choice", max)
+    rooms = generated_rooms(8, paper_rooms=2)
+    assert [r["suc_chua"] for r in rooms if r["loai_phong"] == "Lab"] == [30] * 6
+    assert [r["suc_chua"] for r in rooms if r["loai_phong"] == "Classroom"] == [60, 60]
+
+
+@pytest.mark.parametrize("capacities, expected", [
+    ([30], [30]), ([30, 30], [20, 30]), ([18], [18]),
+    # Defensive check for imported data predating the lab limit.
+    ([60], [30]), ([60, 60], [20, 30]),
+])
 def test_fifty_students_one_slot(schedule, capacities, expected):
     rooms = [room(str(i), cap) for i, cap in enumerate(capacities)]
     students = [str(i) for i in range(50)]
@@ -100,7 +111,11 @@ def test_two_rooms_available_in_different_slots(common, expected):
         assert stats["capacity_shortages"] == {"M": 20}
     else:
         assert {(s["ma_phong"], s["ma_khung"]) for s in sessions} == {("B", 1), ("A", 2)}
-        assert sorted(Counter(s["ma_lich"] for s in seats).values()) == [20, 30]
+        # Both sessions can share the load in any proportion within capacity.
+        counts = Counter(s["ma_lich"] for s in seats)
+        assert len(sessions) == len(counts) == 2
+        assert all(20 <= count <= 30 for count in counts.values())
+        assert {s["ma_sv"] for s in seats} == set(map(str, range(50)))
         assert stats["objective"] == 6
 
 
@@ -116,3 +131,41 @@ def test_short_rest_counts_only_adjacent_exams_and_excludes_sixty_minutes():
     assert not missing and len(seats) == 4
     assert (stats["daily_excess"], stats["short_rest"], stats["room_sessions"], stats["peak_rooms"]) == (2, 2, 4, 1)
     assert stats["status"] == "OPTIMAL" and stats["objective"] == 34
+
+
+@pytest.mark.parametrize("capacities, size, common, expected", [
+    ([30, 12, 8], 50, False, 50),
+    ([12, 18, 30], 60, False, 60),
+    ([30, 12, 8], 50, True, 0),
+    ([30, 12, 8], 51, False, 50),
+])
+def test_only_one_room_available_per_period(capacities, size, common, expected):
+    rooms = [room(i, capacity) for i, capacity in enumerate(capacities)]
+    periods = [slot(0, 8, 10), slot(1, 10, 12), slot(2, 13, 15)]
+    sessions, seats, missing, stats = schedule_cp_sat(
+        [], [subject("M")], rooms, [], [], periods,
+        enrolled={"M": list(map(str, range(size)))},
+        blocked={(r, t) for r in range(3) for t in range(3) if r != t},
+        same_slot=["M"] if common else [], max_part_size=2, workers=1, random_scores=False)
+    assert len(seats) == len({s["ma_sv"] for s in seats}) == expected
+    assert len(missing) == size - expected
+    if common:
+        assert stats["capacity_shortages"] == {"M": 20}
+    else:
+        counts = Counter(s["ma_lich"] for s in seats)
+        assert all(s["ma_phong"] == s["ma_khung"] for s in sessions)
+        assert {s["ma_phong"]: counts[s["ma_lich"]] for s in sessions} == dict(enumerate(capacities))
+
+
+def test_students_in_same_class_can_have_opposite_time_conflicts():
+    students = [f"S{i:02}" for i in range(40)]
+    subjects = [subject(c) for c in "MXY"]
+    rooms = [room(c, 30) for c in "MXY"]
+    sessions, seats, missing, _ = schedule_cp_sat(
+        [], subjects, rooms, [{"ma_phong": c, "ma_pm": c} for c in "MXY"],
+        [{"ma_mon": c, "ma_pm": c} for c in "MXY"], [slot(1, 8, 10), slot(2, 10, 12)],
+        enrolled={"M": students, "X": students[:10], "Y": students[10:20]},
+        blocked={("X", 2), ("Y", 1)}, same_slot=["X", "Y"], workers=1, random_scores=False)
+    assert not missing and len(seats) == 60
+    period = {s["ma_lich"]: s["ma_khung"] for s in sessions}
+    assert len({(r["ma_sv"], period[r["ma_lich"]]) for r in seats}) == 60

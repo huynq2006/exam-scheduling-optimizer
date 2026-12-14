@@ -30,6 +30,8 @@ export async function GET(request: Request) {
   const limit = Number.isFinite(requestedLimit)
     ? Math.min(Math.max(Math.trunc(requestedLimit), 1), MAX_LIMIT)
     : MAX_LIMIT;
+  const offsetRaw = Number(url.searchParams.get("offset") ?? 0);
+  const offset = Number.isFinite(offsetRaw) ? Math.max(Math.trunc(offsetRaw), 0) : 0;
 
   let trangThai: ExamStatus | "BINH_THUONG" | undefined;
   if (rawStatus) {
@@ -44,7 +46,7 @@ export async function GET(request: Request) {
 
   try {
     const [rows, classes] = await Promise.all([
-      searchStudents({ keyword, maMon, lop, trangThai, limit }),
+      searchStudents({ keyword, maMon, lop, trangThai, limit, offset }),
       fetchClasses(),
     ]);
 

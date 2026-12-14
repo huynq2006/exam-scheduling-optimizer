@@ -23,7 +23,7 @@ export function StatusPill({
   const meta = examStatusOf(trangThai);
   if (!meta) {
     return (
-      <span className={cn("text-[11.5px] text-ink-300", className)}>—</span>
+      <span className={cn("text-[11.5px] text-ink-500", className)}>Chưa đánh dấu</span>
     );
   }
   return (

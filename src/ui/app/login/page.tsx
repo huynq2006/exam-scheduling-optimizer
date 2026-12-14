@@ -39,12 +39,13 @@ export default function LoginPage() {
         <div className="mb-6 flex items-center gap-2.5">
           <span className="grid h-9 w-9 place-items-center rounded-lg bg-accent-600 text-[13px] font-bold text-white">LT</span>
           <div className="leading-tight">
-            <p className="text-[14px] font-semibold tracking-tight text-ink-900">Xếp lịch thi</p>
+            <p className="text-[14px] font-semibold tracking-tight text-ink-900">Hệ thống xếp lịch thi</p>
             <p className="text-[11.5px] text-ink-400">Phòng Đào tạo</p>
           </div>
         </div>
 
         <form onSubmit={onSubmit} className="surface p-5">
+          <title>Đăng nhập | Hệ thống xếp lịch thi</title>
           <h1 className="text-[17px] font-semibold tracking-tight text-ink-900">Đăng nhập</h1>
 
           <div className="mt-4 space-y-3">

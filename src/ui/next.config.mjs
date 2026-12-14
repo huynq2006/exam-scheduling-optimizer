@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  devIndicators: false,
 
   // Không quảng cáo phiên bản Next.js trong header `X-Powered-By`.
   poweredByHeader: false,

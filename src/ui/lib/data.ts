@@ -14,11 +14,11 @@ import type { SolverParams } from "./types";
 /* ------------------------------------------------------------------ */
 
 export const SCHEDULING_PROFILES = [
-  {title: "Cân bằng", desc: "Cân nhắc lịch thi của sinh viên và số ca phòng phải tổ chức.",
+  {title: "Cân bằng", desc: "Giảm số buổi thi dồn sát nhau và số lần phải mở phòng.",
     weights: {dailyWeight: 10, restWeight: 1, roomWeight: 3}},
-  {title: "Giãn lịch sinh viên", desc: "Ưu tiên giảm ngày thi quá hai môn và những khoảng nghỉ dưới một giờ.",
+  {title: "Giãn cách các bài thi", desc: "Hạn chế thi quá hai môn một ngày hoặc nghỉ dưới một giờ giữa hai bài.",
     weights: {dailyWeight: 20, restWeight: 3, roomWeight: 2}},
-  {title: "Giảm số ca phòng", desc: "Ưu tiên giảm tổng số buổi phải bố trí phòng thi.",
+  {title: "Giảm số lượt sử dụng phòng", desc: "Ưu tiên dùng ít lượt phòng hơn. Một phòng dùng hai ca tính là hai lượt.",
     weights: {dailyWeight: 10, restWeight: 1, roomWeight: 8}},
 ];
 

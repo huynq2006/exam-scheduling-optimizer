@@ -56,7 +56,8 @@ SUBJECT_CATALOG = [
 STATUS_MAINTENANCE = "Maintenance"
 
 # phong_may hardware profile 
-ROOM_CAPACITIES = [30, 36, 40, 45, 50, 60]
+LAB_MACHINE_LIMIT = 30
+CLASSROOM_CAPACITIES = [30, 36, 40, 45, 50, 60]
 
 # sinh_vien.khoa -> class prefix
 DEPARTMENTS = {
@@ -184,6 +185,8 @@ def generated_rooms(n, paper_rooms=0):
         code = f"P{building}{floor}{i + 1:03d}"  # e.g. PA2001 (unique through i + 1)
         paper = i >= n - paper_rooms
         operating_sys = "" if paper else "Windows 11"
+        # Keep the same random draw per room so previous seeds reproduce enrollments.
+        capacity = random.choice(CLASSROOM_CAPACITIES)
         
         data = {
             "ma_phong": code,
@@ -191,7 +194,7 @@ def generated_rooms(n, paper_rooms=0):
             "loai_phong": "Classroom" if paper else "Lab",
             "toa_nha": building,
             "tang": floor,
-            "suc_chua": random.choice(ROOM_CAPACITIES),
+            "suc_chua": capacity if paper else min(capacity, LAB_MACHINE_LIMIT),
             "he_dieu_hanh": operating_sys,
             "tinh_trang": STATUS_MAINTENANCE if i not in (0, n - 1) and random.random() < 0.05 else "Working"
         }

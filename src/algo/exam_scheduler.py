@@ -2,6 +2,7 @@
 import random
 from collections import defaultdict
 from math import isfinite
+from itertools import combinations
 
 # pyrefly: ignore[missing-import]
 from ortools.sat.python import cp_model
@@ -32,9 +33,8 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
     Returns (sessions, registrations, unscheduled, stats) - the first three have exactly the
     shape of the greedy scheduler, so insert_sessions / insert_registrations stay unchanged.
 
-    Flexible subjects are grouped by class and student ID in batches that fit the
-    smallest eligible room. Batches may share rooms or use different slots.
-    same_slot subjects stay together. max_part_size can further reduce batch size.
+    Each flexible registration can choose its own slot. A common-time subject
+    uses one shared decision. max_part_size bounds decision units, not slot capacity.
     """
     if any(not isfinite(w) or w < 0 for w in (alpha, beta, gamma, skip_penalty)):
         raise ValueError("Scheduling weights must be finite and non-negative")
@@ -72,29 +72,23 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
                                     if K[r["ma_phong"]] > 0 and compatible(s, r, sw_need[s["ma_mon"]], sw_room[r["ma_phong"]])}
                       for s in subjects}
 
-    parent = {c: c for c in C}                       # unit id -> original ma_mon
-    if split_subjects:
-        lop_of = {s.get("ma_sv"): s.get("lop", "") for s in students}
-        units, unit_enrolled = [], {}
-        for c in C:
-            eligible = eligible_rooms[c]
-            cap = min((K[r] for r in eligible), default=0)
-            if max_part_size:
-                cap = min(max_part_size, cap)
-            if c in same_slot or cap <= 0 or n[c] <= cap:              # fits (or can never be placed): keep as is
-                units.append(c)
-                unit_enrolled[c] = enrolled[c]
-                continue
-            ordered = sorted(enrolled[c], key=lambda sv: (lop_of.get(sv, ""), sv))
-            for part, start in enumerate(range(0, n[c], cap), start=1):
-                chunk = ordered[start:start + cap]
-                uid = f"{c}#{part}"
-                units.append(uid)
-                unit_enrolled[uid] = chunk
-                parent[uid] = c
-                duration[uid] = duration[c]
-        C, enrolled = units, unit_enrolled
-        n = {c: len(enrolled[c]) for c in C}
+    # A flexible unit represents one (student, subject) assignment. A shared
+    # unit forces all registrations of a common exam into the same slot.
+    parent = {}
+    unit_enrolled = {}
+    for code in C:
+        if split_subjects and code not in same_slot and n[code] > 1:
+            for index, student in enumerate(enrolled[code]):
+                unit = (code, index)
+                parent[unit] = code
+                unit_enrolled[unit] = [student]
+                duration[unit] = duration[code]
+        else:
+            parent[code] = code
+            unit_enrolled[code] = enrolled[code]
+    C = list(parent)
+    enrolled = unit_enrolled
+    n = {unit: len(ids) for unit, ids in enrolled.items()}
 
     units_by_subject = defaultdict(list)
     for c in C:
@@ -106,8 +100,8 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
         for sv in enrolled[c]:
             subj_of[sv].add(c)
     group_count = defaultdict(int)
-    for sv, cs in subj_of.items():
-        group_count[frozenset(cs)] += 1
+    for cs in subj_of.values():
+        group_count[tuple(sorted(cs, key=str))] += 1
     groups = list(group_count)
 
     model = cp_model.CpModel()
@@ -127,13 +121,33 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
         # C1: scheduled exactly once (or skipped)
         model.Add(sum(Y(c, t) for t in T) + skip[c] == 1)
     for code, units in units_by_subject.items():
+        # Even when a course spans many slots, each room session can seat
+        # at most the capacity of its largest eligible room.
+        largest = max((K[r] for r in eligible_rooms[code]), default=0)
+        if largest:
+            size = sum(n[c] for c in units)
+            minimum = (size + largest - 1) // largest
+            openings = sum(x[code, r, t] for r in eligible_rooms[code] for t in T if (code, r, t) in x)
+            model.Add(openings + sum(n[c] * skip[c] for c in units) >= minimum)
         for t in T:
             demand = sum(n[c] * Y(c, t) for c in units)
             options = [(r, x[code, r, t]) for r in eligible_rooms[code] if (code, r, t) in x]
             model.Add(sum(K[r] * var for r, var in options) >= demand)
             model.Add(sum(var for _, var in options) <= demand)
 
-    for simultaneous in overlap_groups(slots):
+        # Interchangeable students taking only this exam can be ordered by
+        # slot without losing any solution. Unassigned students go last.
+        previous = None
+        for unit in units:
+            if n[unit] != 1 or len(subj_of[enrolled[unit][0]]) != 1:
+                continue
+            position = sum(i * Y(unit, t) for i, t in enumerate(T)) + len(T) * skip[unit]
+            if previous is not None:
+                model.Add(previous <= position)
+            previous = position
+
+    overlaps = list(overlap_groups(slots))
+    for simultaneous in overlaps:
         for r in R:
             model.Add(sum(x.get((code, r, t), 0) for code in units_by_subject for t in simultaneous) <= 1)
         for cs in groups:
@@ -152,7 +166,7 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
             if 0 <= seconds(b["gio_bat_dau"]) - seconds(a["gio_ket_thuc"]) < 3600
         ]
         for cs in groups:
-            occupied = [sum(Y(c, s["ma_khung"]) for c in sorted(cs)) for s in periods]
+            occupied = [sum(Y(c, s["ma_khung"]) for c in cs) for s in periods]
             excess = model.NewIntVar(0, len(cs), "excess")
             model.AddMaxEquality(excess, [0, sum(occupied) - 2])
             excess_terms.append(group_count[cs] * excess)
@@ -176,11 +190,19 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
     room_use = {}
     hint = {}
     conflicts = defaultdict(set)
-    for group in overlap_groups(slots):
+    for group in overlaps:
         for t in group:
             conflicts[t].update(group)
     day_counts = defaultdict(int)
-    for c in sorted(C, key=lambda c: (-n[c], c)):
+    starts = {s["ma_khung"]: seconds(s["gio_bat_dau"]) for s in slots}
+    ends = {s["ma_khung"]: seconds(s["gio_ket_thuc"]) for s in slots}
+    short_neighbors = {
+        t: {k for k in T if slot_day[k] == slot_day[t]
+            and (0 <= starts[k] - ends[t] < 3600 or 0 <= starts[t] - ends[k] < 3600)}
+        for t in T
+    }
+
+    def place_unit(c):
         code = parent[c]
         choices = []
         for t in T:
@@ -201,7 +223,10 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
                 selected.append((r, count))
                 left -= count
             if left == 0:
-                cost = sum(day_counts[sv, slot_day[t]] for sv in enrolled[c]) + len(selected)
+                daily = sum(day_counts[sv, slot_day[t]] >= 2 for sv in enrolled[c])
+                rests = sum(len(short_neighbors[t] & busy_students[sv]) for sv in enrolled[c])
+                opened = sum((r, t) not in room_use for r, _ in selected)
+                cost = alpha * daily + beta * rests + gamma * opened
                 choices.append((cost, t, selected))
         if choices:
             _, t, selected = min(choices)
@@ -211,6 +236,62 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
             for sv in enrolled[c]:
                 busy_students[sv].add(t)
                 day_counts[sv, slot_day[t]] += 1
+    # Seed typical two-room courses with a pair of sessions that covers
+    # everyone without a short rest. These choices remain free during search.
+    def seed_pair(code, units):
+        if len(units) < 2 or not eligible_rooms[code]:
+            return False
+        largest = max(K[r] for r in eligible_rooms[code])
+        if not largest < len(units) <= 2 * largest:
+            return False
+        candidates = []
+        for t in T:
+            available = [r for r in sorted(eligible_rooms[code])
+                         if (code, r, t) in x and all((r, k) not in room_use for k in conflicts[t])]
+            if not available:
+                continue
+            ready = set()
+            for unit in units:
+                sv = enrolled[unit][0]
+                if day_counts[sv, slot_day[t]] < 2 and not (
+                    busy_students[sv] & (conflicts[t] | short_neighbors[t])
+                ):
+                    ready.add(unit)
+            for r in sorted(available, key=K.get, reverse=True)[:2]:
+                candidates.append((t, r, ready))
+        # Try quieter periods first when several zero-penalty pairs exist.
+        load = {t: sum(k in conflicts[t] for _, k in room_use) for t in T}
+        candidates.sort(key=lambda option: load[option[0]])
+        for (t, r, first), (k, q, second) in combinations(candidates, 2):
+            if r == q and k in conflicts[t]:
+                continue
+            if len(first | second) != len(units) or K[r] + K[q] < len(units):
+                continue
+            left = first - second
+            if len(left) > K[r] or len(second - first) > K[q]:
+                continue
+            for unit in units:
+                if len(left) < K[r] and unit in first:
+                    left.add(unit)
+            room_use[r, t] = (code, len(left))
+            room_use[q, k] = (code, len(units) - len(left))
+            for unit in units:
+                chosen_slot = t if unit in left else k
+                hint[unit] = chosen_slot
+                student = enrolled[unit][0]
+                busy_students[student].add(chosen_slot)
+                day_counts[student, slot_day[chosen_slot]] += 1
+            return True
+        return False
+
+    for code in sorted(units_by_subject, key=lambda c: (c not in same_slot, len(eligible_rooms[c]), c)):
+        units = units_by_subject[code]
+        if not seed_pair(code, units):
+            for unit in units:
+                place_unit(unit)
+    if len(hint) == len(C) and not any(n[c] == 0 for c in C):
+        # A full assignment dominates every partial one by construction.
+        model.Add(missing == 0)
     for (c, t), var in y.items():
         model.AddHint(var, int(hint.get(c) == t))
     for c, var in skip.items():
@@ -267,6 +348,6 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
     stats.update(timetable_metrics(sessions, registrations, slots))
     stats.update(objective=solver.ObjectiveValue(), best_bound=solver.BestObjectiveBound(),
                  rooms_opened=len({s["ma_phong"] for s in sessions}), sessions=len(sessions),
-                 unscheduled_subjects=sum(solver.Value(v) for v in skip.values()),   # = skipped parts
+                 unscheduled_subjects=len({code for _, code in unscheduled}),
                  parts=len(C))
     return sessions, registrations, unscheduled, stats

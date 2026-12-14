@@ -45,7 +45,8 @@ CREATE TABLE phong_may (
     he_dieu_hanh VARCHAR(40) NOT NULL DEFAULT '',
     tinh_trang  ENUM('Working','Maintainance') NOT NULL DEFAULT 'Working',
     PRIMARY KEY (ma_phong),
-    CONSTRAINT chk_pm_suc_chua CHECK (suc_chua > 0)
+    CONSTRAINT chk_pm_suc_chua CHECK (suc_chua > 0),
+    CONSTRAINT chk_lab_machine_limit CHECK (loai_phong <> 'Lab' OR suc_chua <= 30)
 ) ENGINE=InnoDB;
 
 ALTER TABLE phong_may MODIFY tinh_trang ENUM('Working','Maintenance') NOT NULL DEFAULT 'Working';
