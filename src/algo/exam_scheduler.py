@@ -44,6 +44,10 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
         raise ValueError("max_part_size must be positive")
 
     C = [s["ma_mon"] for s in subjects]
+    unknown = sorted(set(enrolled) - set(C))
+    if unknown:
+        raise ValueError(f"Enrolment references unknown subject code(s): {', '.join(unknown)}")
+    enrolled = {c: list(enrolled.get(c, [])) for c in C}
     n = {c: len(enrolled[c]) for c in C}
     duration = {s["ma_mon"]: s["thoi_luong_phut"] for s in subjects}
 

@@ -132,8 +132,6 @@ def test_s4_maintenance_software_room_unused():
     assert len(unscheduled) == 3
     assert {ma_mon for _, ma_mon in unscheduled} == {"M1"}
 
-
-@pytest.mark.xfail(strict=True, reason="Solver bỏ qua mã môn lạ trong enrollment thay vì dừng và báo mã lỗi")
 def test_s5a_unknown_enrolled_subject_raises():
     """Đăng ký trỏ tới mã môn không tồn tại: mong đợi ValueError báo đúng mã."""
     students = [{"ma_sv": "SV1", "lop": "CNTT"}]
