@@ -87,7 +87,7 @@ mysql-master:  ports: "23306:3306"
 mysql-slave:   ports: "23307:3306"
 ```
 
-**b) Mật khẩu có ký tự đặc biệt.** Bộ đọc trong `src/ui/lib/db.ts` tách theo dấu `@` **cuối cùng**, nên mật khẩu chứa `@` vẫn đúng. Ví dụ `App_Pass@123` viết thẳng vào URL là được, không cần mã hoá.
+**b) Mật khẩu có ký tự đặc biệt.** Bộ đọc trong `src/ui/lib/db.ts` tách theo dấu `@` **cuối cùng**, nên mật khẩu chứa `@` vẫn đúng. Ví dụ mật khẩu `mat_khau@123` viết thẳng vào URL là được, không cần mã hoá.
 
 **c) Không có dấu cách quanh `=`.** Bộ đọc `.env` cắt theo `=` đầu tiên rồi `trim()`, nhưng giá trị chứa dấu cách ở giữa sẽ bị giữ nguyên và gây lỗi xác thực.
 
@@ -177,12 +177,23 @@ cd src/ui
 npm run dev
 ```
 
-Mở `http://localhost:3000/login`, đăng nhập `giaovu` / `giaovu`. Vào trang **Dữ liệu xếp lịch** — nếu thấy danh sách học phần là DB thông.
+Mở `http://localhost:3000/login`, đăng nhập tài khoản giáo vụ (`GIAOVU_USERNAME` / `GIAOVU_PASSWORD` trong `.env`, mặc định `giaovu` / `giaovu`). Vào trang **Dữ liệu xếp lịch** — nếu thấy danh sách học phần là DB thông.
 
-Hoặc gọi thẳng:
+Hoặc gọi thẳng. Từ bản có phiên đăng nhập, **mọi API đều cần cookie** `exam_session`, nếu không sẽ nhận `401`:
 
 ```powershell
-Invoke-WebRequest -Uri "http://localhost:3000/api/dataset" -UseBasicParsing | Select-Object -ExpandProperty Content | Select-Object -First 1
+# Đăng nhập và giữ cookie trong biến $s
+$s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$body = @{ username = "giaovu"; password = "giaovu" } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://localhost:3000/api/auth/login" -Method Post `
+  -ContentType "application/json" -Body $body -WebSession $s | Out-Null
+
+# Gọi API kèm cookie: phải trả 200 và studentCount > 0
+Invoke-RestMethod -Uri "http://localhost:3000/api/dataset" -WebSession $s |
+  Select-Object studentCount, source
+
+# Kiểm tra chặn: KHÔNG có cookie -> 401
+try { Invoke-WebRequest -Uri "http://localhost:3000/api/dataset" -UseBasicParsing } catch { $_.Exception.Response.StatusCode.value__ }
 ```
 
 ---
@@ -302,8 +313,21 @@ Tài khoản:
 
 | Vai trò | Đăng nhập | Mật khẩu |
 |---|---|---|
-| Giáo vụ | `giaovu` | `giaovu` |
+| Giáo vụ | `GIAOVU_USERNAME` trong `.env` (mặc định `giaovu`) | `GIAOVU_PASSWORD` trong `.env` (mặc định `giaovu`) |
 | Sinh viên | mã số sinh viên, ví dụ `SV20210003` | chính mã đó |
+
+Hai biến bắt buộc thêm trong `.env` (xem `.env.example`):
+
+```ini
+# Khoá ký cookie phiên (HMAC-SHA256), tối thiểu 16 ký tự.
+# Sinh khoá mới: [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+SESSION_SECRET=...
+GIAOVU_USERNAME=giaovu
+GIAOVU_PASSWORD=doi_mat_khau_giao_vu
+```
+
+Thiếu `SESSION_SECRET` khi `NODE_ENV=production` thì route đăng nhập báo lỗi ngay (không chạy với khoá
+mặc định của chế độ dev). Ở chế độ dev, thiếu biến này thì dùng khoá tạm và in cảnh báo trong code.
 
 Lệnh khác:
 
@@ -348,15 +372,16 @@ Script ghi vào **master** qua `src/backend/db_helper.py`, dùng `DB_MASTER_HOST
 
 ```
 [ ] 1. docker --version, node --version chạy được
-[ ] 2. Copy .env.example -> .env, sửa mật khẩu
+[ ] 2. Copy .env.example -> .env, sửa mật khẩu, đặt SESSION_SECRET
 [ ] 3. cd mysql-replication && docker compose up -d
 [ ] 4. docker compose ps: cả hai container Up
 [ ] 5. Kiểm tra master 15 bảng, slave 15 bảng (mục 4.3)
 [ ] 6. Replica_SQL_Running: Yes (mục 4.4)
 [ ] 7. python -c "import ortools" OK (mục 6)
 [ ] 8. cd src/ui && npm install && npm run dev
-[ ] 9. Đăng nhập giaovu/giaovu, mở trang Dữ liệu xếp lịch thấy dữ liệu
-[ ] 10. Bấm Xếp lịch thi, thấy kết quả trong vài chục giây
+[ ] 9. Đăng nhập bằng GIAOVU_USERNAME/GIAOVU_PASSWORD, mở trang Dữ liệu xếp lịch thấy dữ liệu
+[ ] 10. Mở Incognito, gọi /api/dataset khi chưa đăng nhập -> phải là 401
+[ ] 11. Bấm Xếp lịch thi, thấy kết quả trong vài chục giây
 ```
 
 Bước 5 và 6 là hai bước hay bị bỏ qua nhất, và cũng là nguồn của phần lớn lỗi khó hiểu.

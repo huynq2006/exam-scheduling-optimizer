@@ -27,7 +27,7 @@ def _get_connection(url_env):
         return pymysql.connect(
             host=parsed.hostname,              # e.g., 'mysql-master'
             user=parsed.username,              # e.g., 'app_user'
-            password=parsed.password,          # e.g., 'App_Pass@123'
+            password=parsed.password,          # e.g., 'mat_khau@123' (xem .env, không hard-code)
             database=parsed.path.lstrip('/'),  # e.g., 'quan_ly_thi'
             port=parsed.port or 3306,          # Fallback to default MySQL port if missing
             charset='utf8mb4',

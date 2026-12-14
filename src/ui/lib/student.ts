@@ -10,9 +10,6 @@ export interface StudentSchedulePayload {
     lop: string;
     khoa: string;
     khoaHoc: number;
-    email: string;
-    gioiTinh: string;
-    ngaySinh: string;
   };
   exams: StudentExam[];
   published: boolean;
@@ -49,7 +46,9 @@ export function useStudentSchedule(maSv: string | undefined): State {
     fetch(`/api/student/${encodeURIComponent(maSv)}/schedule`, { cache: "no-store" })
       .then(async (res) => {
         const body = await res.json();
-        if (!res.ok) throw new Error(body?.detail ?? body?.error ?? `Lỗi ${res.status}`);
+        if (res.status === 401) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+        if (res.status === 403) throw new Error("Chỉ xem được lịch thi của chính mình.");
+        if (!res.ok) throw new Error(body?.error ?? `Lỗi ${res.status}`);
         return body as StudentSchedulePayload;
       })
       .then((body) => {

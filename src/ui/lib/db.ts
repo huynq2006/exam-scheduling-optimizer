@@ -81,8 +81,9 @@ function loadRootEnv() {
 }
 
 /**
- * `mysql+pymysql://app_user:App_Pass@123@127.0.0.1:23307/quan_ly_thi`
- * Máº­t kháº©u cÃ³ thá»ƒ chá»©a '@', nÃªn tÃ¡ch theo dáº¥u '@' CUá»I CÃ™NG chá»© khÃ´ng dÃ¹ng new URL().
+ * Ví dụ: `mysql://app_user:mat_khau_cua_ban@127.0.0.1:23307/quan_ly_thi`
+ *
+ * Mật khẩu có thể chứa '@', nên tách theo dấu '@' CUỐI CÙNG chứ không dùng new URL().
  */
 function parseDbUrl(raw: string): DbConfig {
   let rest = raw.trim();

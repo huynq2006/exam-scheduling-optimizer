@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireRole } from "@/lib/auth";
 import { query } from "@/lib/db";
 import type { PublishedSchedule, SolveSession } from "@/lib/types";
 
@@ -14,7 +15,15 @@ interface PublishedRow {
   ma_sv: string | null;
 }
 
+/**
+ * Lịch thi đang công bố. CHỈ GIÁO VỤ: response chứa bảng phân bổ sinh viên vào
+ * ca thi (`registrations`, tức mã sinh viên + ca của họ). Sinh viên xem lịch của
+ * mình qua `/api/student/[maSv]/schedule` (tự giới hạn trong chính mình).
+ */
 export async function GET() {
+  const auth = await requireRole("giaovu");
+  if (!auth.ok) return auth.response;
+
   try {
     const rows = await query<PublishedRow>(
       `SELECT p.ma_pa, l.ma_lich, l.ma_mon, l.ma_phong, l.ma_khung,

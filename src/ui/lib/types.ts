@@ -107,6 +107,10 @@ export interface SolverParams {
   timeLimit: number; // giây
   seed: number;
   workers: number;
+  /** Thuật toán chạy: mặc định CP-SAT; "ga" chạy GA; "both" chạy song song cả hai. */
+  algorithm?: "cp-sat" | "ga" | "both";
+  /** Kích thước quần thể của GA (chỉ dùng khi algorithm = "ga"). */
+  gaPopulation?: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -138,6 +142,8 @@ export interface SolveStats {
   dailyExcess?: number;
   shortRest?: number;
   peakRooms?: number;
+  /** "CP-SAT" hoặc "GA" — thuật toán đã tạo ra phương án này. */
+  algorithm?: string;
 }
 
 export interface SolveResult {

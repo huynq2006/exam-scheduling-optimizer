@@ -189,6 +189,22 @@ export async function fetchDataset(role: ReadSource = "slave"): Promise<Dataset>
   return { subjects, rooms, slots, students, enrollment };
 }
 
+/**
+ * Chỉ đếm số sinh viên.
+ *
+ * `/api/dataset` dùng hàm này thay vì trả cả danh sách: giao diện chỉ cần con số,
+ * không có lý do gì chuyển họ tên / ngày sinh / email của toàn bộ sinh viên
+ * xuống trình duyệt.
+ */
+export async function fetchStudentCount(role: ReadSource = "slave"): Promise<number> {
+  const rows = await query<{ total: number | string }>(
+    `SELECT COUNT(*) AS total FROM sinh_vien`,
+    [],
+    role,
+  );
+  return Number(rows[0]?.total ?? 0);
+}
+
 /* ==================================================================== */
 /* Đăng nhập sinh viên bằng mã số sinh viên (MSSV)                       */
 /* ==================================================================== */

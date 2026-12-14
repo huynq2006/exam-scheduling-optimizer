@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireRole } from "@/lib/auth";
 import { fetchClasses, searchStudents } from "@/lib/status";
 import type { ExamStatus } from "@/lib/types";
 
@@ -7,19 +8,28 @@ export const dynamic = "force-dynamic";
 
 const STATUS_FILTERS = ["CHUA_NOP_HOC_PHI", "CAM_THI", "BINH_THUONG"] as const;
 
+/** Trần số dòng mỗi lần tra, tránh client xin cả bảng. */
+const MAX_LIMIT = 200;
+
 /**
- * Truy vấn sinh viên theo mã, họ tên, lớp, học phần và trạng thái.
+ * Truy vấn sinh viên theo mã, họ tên, lớp, học phần và trạng thái. CHỈ GIÁO VỤ.
  *
  * Một endpoint dùng chung cho cả ba tab tra cứu: danh sách chung, chưa nộp
  * học phí, bị cấm thi. Khác nhau chỉ ở tham số `trangThai`.
  */
 export async function GET(request: Request) {
+  const auth = await requireRole("giaovu");
+  if (!auth.ok) return auth.response;
+
   const url = new URL(request.url);
   const keyword = url.searchParams.get("q") ?? undefined;
   const maMon = url.searchParams.get("maMon") ?? undefined;
   const lop = url.searchParams.get("lop") ?? undefined;
   const rawStatus = url.searchParams.get("trangThai");
-  const limitRaw = Number(url.searchParams.get("limit") ?? "200");
+  const requestedLimit = Number(url.searchParams.get("limit") ?? String(MAX_LIMIT));
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.min(Math.max(Math.trunc(requestedLimit), 1), MAX_LIMIT)
+    : MAX_LIMIT;
 
   let trangThai: ExamStatus | "BINH_THUONG" | undefined;
   if (rawStatus) {
@@ -34,13 +44,7 @@ export async function GET(request: Request) {
 
   try {
     const [rows, classes] = await Promise.all([
-      searchStudents({
-        keyword,
-        maMon,
-        lop,
-        trangThai,
-        limit: Number.isFinite(limitRaw) ? limitRaw : 200,
-      }),
+      searchStudents({ keyword, maMon, lop, trangThai, limit }),
       fetchClasses(),
     ]);
 
@@ -51,9 +55,7 @@ export async function GET(request: Request) {
       fetchedAt: new Date().toISOString(),
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: "Không truy vấn được danh sách sinh viên.", detail: (err as Error).message },
-      { status: 503 },
-    );
+    console.error("[api:students] Không truy vấn được danh sách sinh viên.", err);
+    return NextResponse.json({ error: "Không truy vấn được danh sách sinh viên." }, { status: 503 });
   }
 }

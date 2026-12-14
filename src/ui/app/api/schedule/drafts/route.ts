@@ -1,8 +1,25 @@
 import { NextResponse } from "next/server";
+import { requireRole } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { approveDraft, ScheduleConflictError } from "@/lib/schedule-persistence";
 
+/**
+ * Hàng đợi phương án chờ duyệt. CHỈ GIÁO VỤ — dữ liệu gồm mã sinh viên và toàn
+ * bộ lịch thi nháp, không được lộ ra ngoài.
+ */
 export async function GET(req: Request) {
+  const auth = await requireRole("giaovu");
+  if (!auth.ok) return auth.response;
+
+  try {
+    return await loadDrafts(req);
+  } catch (err) {
+    console.error("[api:drafts] Không đọc được danh sách phương án nháp.", err);
+    return NextResponse.json({ error: "Không đọc được danh sách phương án nháp." }, { status: 503 });
+  }
+}
+
+async function loadDrafts(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   if (id !== null) {
     if (!/^[1-9][0-9]*$/.test(id)) return NextResponse.json({error:"Mã phương án sai."},{status:400});
@@ -46,12 +63,21 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireRole("giaovu");
+  if (!auth.ok) return auth.response;
+
   try {
     const {id} = await req.json();
     if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({error:"Mã phương án sai."},{status:400});
     await approveDraft(id);
     return NextResponse.json({ok:true});
   } catch(e) {
-    return NextResponse.json({error:(e as Error).message},{status:e instanceof ScheduleConflictError ? 409 : 500});
+    // Xung đột lịch là lỗi nghiệp vụ, thông điệp do hệ thống soạn nên trả được.
+    // Lỗi khác (SQL, kết nối) chỉ ghi log, không trả chi tiết ra ngoài.
+    if (e instanceof ScheduleConflictError) {
+      return NextResponse.json({error: e.message},{status:409});
+    }
+    console.error("[api:drafts] Không duyệt được phương án.", e);
+    return NextResponse.json({error:"Không duyệt được phương án."},{status:500});
   }
 }

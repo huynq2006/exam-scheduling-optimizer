@@ -5,14 +5,22 @@ import { DEFAULT_PARAMS, profileName } from "@/lib/data";
 import { NextResponse } from "next/server";
 import { fetchDataset } from "@/lib/repository";
 import { datasetKey, overlaps, publishedSeats, repair } from "@/lib/incident";
-import { saveDraft, ScheduleConflictError } from "@/lib/schedule-persistence";
+import {
+  publishBothPlans,
+  saveDraft,
+  ScheduleConflictError,
+  type SolvedPlan,
+} from "@/lib/schedule-persistence";
+import { requireRole } from "@/lib/auth";
+import { saveComparison } from "@/lib/comparison";
 import type { SolverParams } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const PROJECT_ROOT = path.resolve(process.cwd(), "..", "..");
-const CLI = path.join(PROJECT_ROOT, "src", "algo", "solve_cli.py");
+const CLI_SOLVE = path.join(PROJECT_ROOT, "src", "algo", "solve_cli.py");
+const CLI_COMPARE = path.join(PROJECT_ROOT, "src", "algo", "compare_cli.py");
 
 /**
  * Ứng viên Python, xếp theo thứ tự ưu tiên.
@@ -48,15 +56,35 @@ function pythonCandidates(): Array<{ cmd: string; args: string[] }> {
 
   // Trình py launcher: tự chọn bản CPython mới nhất đã cài.
   push("py", ["-3"]);
-
   push("python3");
   push("python");
   return out;
 }
 
-/** Chạy một lệnh Python ngắn, trả về true nếu import được ortools. */
+/**
+ * Kết quả dò `import ortools` được nhớ lại.
+ *
+ * Mỗi lần dò là một tiến trình Python mới (khởi động + import OR-Tools mất
+ * khoảng 0,5–1 giây); lần xếp lịch nào cũng dò lại là lãng phí. Nhớ kết quả
+ * trong 10 phút, riêng kết quả thất bại chỉ nhớ 1 phút để cài ortools xong
+ * không phải restart server.
+ */
+const ortoolsProbe = new Map<string, { ok: boolean; at: number }>();
+const ORTOOLS_OK_TTL = 10 * 60_000;
+const ORTOOLS_FAIL_TTL = 60_000;
+
 function hasOrtools(candidate: { cmd: string; args: string[] }): Promise<boolean> {
+  const key = `${candidate.cmd} ${candidate.args.join(" ")}`;
+  const cached = ortoolsProbe.get(key);
+  if (cached && Date.now() - cached.at < (cached.ok ? ORTOOLS_OK_TTL : ORTOOLS_FAIL_TTL)) {
+    return Promise.resolve(cached.ok);
+  }
+
   return new Promise((resolve) => {
+    const finish = (ok: boolean) => {
+      ortoolsProbe.set(key, { ok, at: Date.now() });
+      resolve(ok);
+    };
     const child = spawn(
       candidate.cmd,
       [...candidate.args, "-c", "import ortools.sat.python.cp_model"],
@@ -64,25 +92,27 @@ function hasOrtools(candidate: { cmd: string; args: string[] }): Promise<boolean
     );
     const timer = setTimeout(() => {
       child.kill();
-      resolve(false);
+      finish(false);
     }, 20_000);
     child.on("error", () => {
       clearTimeout(timer);
-      resolve(false);
+      finish(false);
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      resolve(code === 0);
+      finish(code === 0);
     });
   });
 }
 
-function runSolver(
+/** Chạy một script Python trong src/algo, ghi payload vào stdin, đọc stdout. */
+function runCli(
   candidate: { cmd: string; args: string[] },
   payload: string,
+  script: string,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(candidate.cmd, [...candidate.args, CLI], {
+    const child = spawn(candidate.cmd, [...candidate.args, script], {
       cwd: PROJECT_ROOT,
       windowsHide: true,
     });
@@ -97,7 +127,229 @@ function runSolver(
   });
 }
 
+interface DatasetPayload {
+  subjects: unknown[];
+  rooms: unknown[];
+  slots: unknown[];
+  students: Array<{ ma_sv: string; lop: string }>;
+  enrollment: Array<{ maSv: string; maMon: string }>;
+}
+
+interface CompareRow {
+  algorithm: string;
+  status: string;
+  wall_time: number;
+  solver_time: number;
+  objective: number | null;
+  best_bound: number | null;
+  sessions: number;
+  rooms_opened: number;
+  registrations: number;
+  unscheduled: number;
+  daily_excess: number;
+  short_rest: number;
+  room_sessions: number;
+  peak_rooms: number;
+  total_violations: number;
+  plan: SolvedPlan;
+}
+
+interface CompareOutput {
+  instance: Record<string, number>;
+  cp_sat: CompareRow;
+  ga: CompareRow;
+  verdict: string;
+  parallel_wall: number;
+  params: Record<string, unknown>;
+}
+
+/** Bỏ phần `plan` (rất lớn) trước khi lưu vào cột JSON của bảng so sánh. */
+function stripPlan(row: CompareRow): Record<string, unknown> {
+  const { plan: _plan, ...rest } = row;
+  return rest;
+}
+
+/** Chuyển một dòng so sánh thành `stats` mà UI đang dùng. */
+function toStats(row: CompareRow, algorithm: string) {
+  return {
+    status: row.status,
+    solve_time: row.solver_time,
+    objective: row.objective ?? 0,
+    best_bound: row.best_bound ?? 0,
+    rooms_opened: row.rooms_opened,
+    sessions: row.sessions,
+    unscheduled_subjects: 0,
+    daily_excess: row.daily_excess,
+    short_rest: row.short_rest,
+    room_sessions: row.room_sessions,
+    peak_rooms: row.peak_rooms,
+    algorithm,
+  };
+}
+
+/**
+ * Chạy CẢ HAI thuật toán song song, lưu cả hai phương án, công bố phương án tốt hơn.
+ *
+ * Ưu tiên chọn người thắng: (1) ít chỗ chưa xếp, (2) ít vi phạm, (3) hàm mục tiêu thấp.
+ * Phương án còn lại được lưu ở trạng thái NHAP (bản nháp) để đối chiếu.
+ */
+async function solveBoth(
+  base: DatasetPayload,
+  params: SolverParams,
+  slots: Parameters<typeof publishBothPlans>[2],
+) {
+  const payload = JSON.stringify({
+    ...base,
+    includePlans: true,
+    randomScores: false,
+    params: { ...params, gaTimeLimit: params.timeLimit, gaPopulation: params.gaPopulation ?? 40 },
+  });
+
+  const errors: string[] = [];
+  for (const candidate of pythonCandidates()) {
+    const label = `${candidate.cmd} ${candidate.args.join(" ")}`.trim();
+    if (!(await hasOrtools(candidate))) {
+      errors.push(`${label}: không import được ortools`);
+      continue;
+    }
+
+    let parsed: CompareOutput;
+    try {
+      const result = await runCli(candidate, payload, CLI_COMPARE);
+      if (result.code !== 0 || !result.stdout.trim()) {
+        return NextResponse.json(
+          {
+            error: "Không chạy được hai thuật toán.",
+            detail: result.stderr.trim().slice(0, 1000) || `exit ${result.code}`,
+          },
+          { status: 422 },
+        );
+      }
+      parsed = JSON.parse(result.stdout) as CompareOutput;
+    } catch (err) {
+      errors.push(`${label}: ${(err as Error).message}`);
+      continue;
+    }
+
+    // Chỉ chọn trong số phương án xếp đủ chỗ; nếu cả hai đều thiếu chỗ thì không lưu.
+    const candidates = [parsed.cp_sat, parsed.ga].filter((row) => row.unscheduled === 0);
+    if (!candidates.length) {
+      return NextResponse.json(
+        {
+          error: "Cả hai thuật toán đều còn chỗ chưa xếp được; chưa lưu phương án nào.",
+          comparison: {
+            verdict: parsed.verdict,
+            cp_sat: stripPlan(parsed.cp_sat),
+            ga: stripPlan(parsed.ga),
+            instance: parsed.instance,
+          },
+        },
+        { status: 409 },
+      );
+    }
+
+    const winner = candidates.reduce((best, row) =>
+      (row.objective ?? Number.MAX_SAFE_INTEGER) < (best.objective ?? Number.MAX_SAFE_INTEGER)
+        ? row
+        : best,
+    );
+    const winnerLabel = winner.algorithm === "GA" ? "GA" : "CP-SAT";
+    return persistBoth(parsed, winner, winnerLabel, slots, label, params);
+  }
+
+  return NextResponse.json(
+    {
+      error:
+        "Không chạy được bộ giải CP-SAT/GA: không có Python nào import được ortools. " +
+        "Đặt biến môi trường EXAM_SCHEDULER_PYTHON trỏ tới python có ortools.",
+      detail: errors,
+    },
+    { status: 503 },
+  );
+}
+
+
+/** Lưu cả hai phương án + bảng so sánh, rồi trả kết quả cho UI. */
+async function persistBoth(
+  parsed: CompareOutput,
+  winner: CompareRow,
+  winnerLabel: "CP-SAT" | "GA",
+  slots: Parameters<typeof publishBothPlans>[2],
+  label: string,
+  params: SolverParams,
+) {
+  let saved;
+  try {
+    saved = await publishBothPlans(parsed.cp_sat.plan, parsed.ga.plan, slots, winnerLabel);
+  } catch (err) {
+    console.error("[api:solve] Không lưu được hai phương án vào cơ sở dữ liệu.", err);
+    return NextResponse.json(
+      {
+        error:
+          err instanceof ScheduleConflictError
+            ? err.message
+            : "Không lưu được hai phương án vào cơ sở dữ liệu.",
+      },
+      { status: err instanceof ScheduleConflictError ? 409 : 500 },
+    );
+  }
+
+  const sessions = winner.plan.sessions.map((session) => ({
+    ...session,
+    ma_lich: saved.sessionIds.get(session.ma_lich),
+  }));
+  const registrations = winner.plan.registrations.map((registration) => ({
+    ...registration,
+    ma_lich: saved.sessionIds.get(registration.ma_lich),
+  }));
+
+  let maSs: number | null = null;
+  try {
+    maSs = await saveComparison({
+      thamSo: { ...params, gaTimeLimit: params.timeLimit },
+      duLieu: parsed.instance,
+      cpSat: stripPlan(parsed.cp_sat),
+      ga: stripPlan(parsed.ga),
+      ketLuan: parsed.verdict,
+      maPaCpSat: saved.maPaCpSat,
+      maPaGa: saved.maPaGa,
+      maPaCongBo: saved.maPaPublished,
+    });
+  } catch (err) {
+    // Lưu lịch sử so sánh thất bại không được làm hỏng việc công bố lịch.
+    console.error("Không lưu được bảng so sánh:", (err as Error).message);
+  }
+
+  return NextResponse.json({
+    algorithm: "CP-SAT+GA",
+    published: saved.publishedAlgorithm,
+    maPa: saved.maPaPublished,
+    maPaCpSat: saved.maPaCpSat,
+    maPaGa: saved.maPaGa,
+    maSs,
+    sessions,
+    registrations,
+    unscheduled: winner.plan.unscheduled,
+    slotSnapshot: slots,
+    stats: toStats(winner, winner.algorithm),
+    comparison: {
+      verdict: parsed.verdict,
+      parallelWall: parsed.parallel_wall,
+      cp_sat: stripPlan(parsed.cp_sat),
+      ga: stripPlan(parsed.ga),
+      instance: parsed.instance,
+    },
+    python: label,
+  });
+}
+
+
 export async function POST(request: Request) {
+  // Chạy bộ giải nghĩa là đọc toàn bộ dữ liệu, ghi phương án và gọi tiến trình
+  // Python — chỉ giáo vụ được phép.
+  const auth = await requireRole("giaovu");
+  if (!auth.ok) return auth.response;
+
   let params: SolverParams;
   try {
     params = (await request.json()) as SolverParams;
@@ -110,11 +362,9 @@ export async function POST(request: Request) {
   try {
     dataset = await fetchDataset("master");
   } catch (err) {
+    console.error("[api:solve] Không đọc được dữ liệu đầu vào từ MySQL.", err);
     return NextResponse.json(
-      {
-        error: "Không đọc được dữ liệu đầu vào từ MySQL.",
-        detail: (err as Error).message,
-      },
+      { error: "Không đọc được dữ liệu đầu vào từ MySQL." },
       { status: 503 },
     );
   }
@@ -130,10 +380,7 @@ export async function POST(request: Request) {
     );
   }
   if (!dataset.enrollment.length) {
-    return NextResponse.json(
-      { error: "Chưa có lượt đăng ký môn để xếp lịch." },
-      { status: 409 },
-    );
+    return NextResponse.json({ error: "Chưa có lượt đăng ký môn để xếp lịch." }, { status: 409 });
   }
   params = {...DEFAULT_PARAMS, ...params};
   if ([params.dailyWeight, params.restWeight, params.roomWeight].some(w => !Number.isFinite(w) || w < 0)) {
@@ -163,12 +410,22 @@ export async function POST(request: Request) {
       return NextResponse.json({error:(e as Error).message},{status:409});
     }
   }
-  const payload = JSON.stringify({
+
+  const datasetPayload: DatasetPayload = {
     subjects: dataset.subjects,
     rooms: dataset.rooms,
     slots: dataset.slots,
     students: dataset.students.map((s) => ({ ma_sv: s.maSv, lop: s.lop })),
     enrollment: dataset.enrollment,
+  };
+
+  // Chế độ chạy CẢ HAI thuật toán song song: lưu cả hai phương án + bảng so sánh.
+  if (params.algorithm === "both") {
+    return solveBoth(datasetPayload, { ...params, sameSlot }, dataset.slots);
+  }
+
+  const payload = JSON.stringify({
+    ...datasetPayload,
     params: {...params,sameSlot},
     blocked,
     randomScores: false,
@@ -182,13 +439,10 @@ export async function POST(request: Request) {
       continue;
     }
     try {
-      const result = await runSolver(candidate, payload);
+      const result = await runCli(candidate, payload, CLI_SOLVE);
       if (result.code !== 0 || !result.stdout.trim()) {
         return NextResponse.json(
-          {
-            error: "Bộ giải không thể tạo lịch.",
-            detail: result.stderr.trim().slice(0, 1000),
-          },
+          { error: "Bộ giải không thể tạo lịch.", detail: result.stderr.trim().slice(0, 1000) },
           { status: 422 },
         );
       }
@@ -197,10 +451,10 @@ export async function POST(request: Request) {
       try {
         solved = JSON.parse(result.stdout);
       } catch (err) {
+        console.error("[api:solve] Bộ giải trả về JSON không hợp lệ.", err);
         return NextResponse.json(
           {
             error: "Bộ giải trả về kết quả không hợp lệ.",
-            detail: (err as Error).message,
           },
           { status: 502 },
         );
@@ -251,13 +505,13 @@ export async function POST(request: Request) {
           python: label,
         });
       } catch (err) {
+        console.error("[api:solve] Không ghi được phương án nháp.", err);
         return NextResponse.json(
           {
             error:
               err instanceof ScheduleConflictError
                 ? err.message
                 : "Không thể ghi và công bố phương án vào cơ sở dữ liệu.",
-            detail: (err as Error).message,
           },
           { status: err instanceof ScheduleConflictError ? 409 : 500 },
         );
@@ -279,3 +533,4 @@ export async function POST(request: Request) {
     { status: 503 },
   );
 }
+

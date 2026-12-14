@@ -48,7 +48,7 @@ export default function LoginPage() {
           <h1 className="text-[17px] font-semibold tracking-tight text-ink-900">Đăng nhập</h1>
 
           <div className="mt-4 space-y-3">
-            <Field label="Mã sinh viên">
+            <Field label="Tên đăng nhập / mã sinh viên">
               <div className="relative">
                 <User2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-300" />
                 <input
@@ -59,7 +59,7 @@ export default function LoginPage() {
                   }}
                   autoComplete="username"
                   autoFocus
-                  placeholder="SV20210003"
+                  placeholder="giaovu hoặc SV20210003"
                   className={`${inputClass} pl-9`}
                 />
               </div>

@@ -1,8 +1,9 @@
-"""
-Cầu nối JSON cho UI web: đọc một payload từ stdin, gọi schedule_cp_sat trong
-exam_scheduler.py, in kết quả ra stdout dưới dạng JSON.
+"""Cầu nối JSON cho UI web: đọc payload từ stdin, chạy bộ giải đã chọn, in JSON ra stdout.
 
-Không chứa logic xếp lịch. Toàn bộ mô hình nằm ở exam_scheduler.py.
+Không chứa logic xếp lịch: mô hình nằm ở `exam_scheduler.py` (CP-SAT) và `ga_scheduler.py` (GA).
+
+`payload["algorithm"]` (hoặc `payload["params"]["algorithm"]`):
+    "cp-sat" (mặc định) | "ga"
 """
 import json
 import sys
@@ -61,8 +62,12 @@ def main():
             raise ValueError(f"Đăng ký học phần không tồn tại: {row['maMon']}")
         enrolled[row["maMon"]].append(row["maSv"])
 
-    params = payload.get("params", {})
-    sessions, registrations, unscheduled, stats = schedule_cp_sat(
+    params = payload.get("params", {}) if isinstance(payload.get("params"), dict) else {}
+    algorithm = str(
+        payload.get("algorithm") or params.get("algorithm") or "cp-sat"
+    ).strip().lower()
+
+    common = dict(
         students=payload.get("students", []),
         subjects=subjects,
         rooms=rooms,
@@ -76,13 +81,31 @@ def main():
         beta=float(params.get("restWeight", 1)),
         gamma=float(params.get("roomWeight", 3)),
         skip_penalty=float(params.get("skipPenalty", 1000)),
-        time_limit=float(params.get("timeLimit", 60)),
-        seed=int(params.get("seed", 42)),
-        workers=int(params.get("workers", 4)),
         random_scores=bool(payload.get("randomScores", True)),
     )
+
+    if algorithm in ("ga", "genetic", "genetic-algorithm"):
+        from ga_scheduler import schedule_ga
+
+        sessions, registrations, unscheduled, stats = schedule_ga(
+            **common,
+            time_limit=float(params.get("timeLimit", 60)),
+            seed=int(params.get("seed", 42)),
+            population=int(params.get("gaPopulation", 40)),
+        )
+        stats["algorithm"] = "GA"
+    else:
+        sessions, registrations, unscheduled, stats = schedule_cp_sat(
+            **common,
+            time_limit=float(params.get("timeLimit", 60)),
+            seed=int(params.get("seed", 42)),
+            workers=int(params.get("workers", 4)),
+        )
+        stats["algorithm"] = "CP-SAT"
+
     json.dump(
         {
+            "algorithm": stats["algorithm"],
             "sessions": sessions,
             "registrations": registrations,
             "unscheduled": [{"maSv": sv, "maMon": c} for sv, c in unscheduled],

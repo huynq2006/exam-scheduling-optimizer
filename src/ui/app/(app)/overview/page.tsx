@@ -18,7 +18,7 @@ import { Badge, Button, Card, CardHeader, PageHeader, Progress, Stat } from "@/c
 
 export default function DashboardPage() {
   const { user, result } = useApp();
-  const { subjects: SUBJECTS, rooms: ROOMS, slots: SLOTS, students: STUDENTS, enrollment: ENROLLMENT, loading, error, reload } = useDataset();
+  const { subjects: SUBJECTS, rooms: ROOMS, slots: SLOTS, studentCount: STUDENT_COUNT, enrollment: ENROLLMENT, loading, error, reload } = useDataset();
   if (!user) return null;
 
   if (loading) {
@@ -84,7 +84,7 @@ export default function DashboardPage() {
         <Stat
           label="Học phần cần thi"
           value={`${SUBJECTS.length}`}
-          hint={`${STUDENTS.length} sinh viên đăng ký`}
+          hint={`${STUDENT_COUNT} sinh viên đăng ký`}
           icon={<GraduationCap className="h-4 w-4" />}
         />
         <Stat
@@ -112,8 +112,8 @@ export default function DashboardPage() {
           label="Lượt đăng ký môn"
           value={`${ENROLLMENT.length}`}
           hint={
-            STUDENTS.length
-              ? `Trung bình ${Math.round((ENROLLMENT.length / STUDENTS.length) * 10) / 10} môn mỗi sinh viên`
+            STUDENT_COUNT
+              ? `Trung bình ${Math.round((ENROLLMENT.length / STUDENT_COUNT) * 10) / 10} môn mỗi sinh viên`
               : "Chưa có sinh viên"
           }
           icon={<Users className="h-4 w-4" />}
@@ -147,7 +147,7 @@ export default function DashboardPage() {
                   roomsOpened: result.stats.roomsOpened,
                   days: examDays.length,
                   studentsPlaced: seats,
-                  totalStudents: STUDENTS.length,
+                  totalStudents: STUDENT_COUNT,
                 })}
               </p>
 

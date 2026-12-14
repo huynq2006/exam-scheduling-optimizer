@@ -11,7 +11,6 @@ import {
   Upload,
   XCircle,
 } from "lucide-react";
-import { useApp } from "@/lib/store";
 import { cn, formatDateTime } from "@/lib/utils";
 import { rowToneClass } from "@/lib/labels";
 import type { ImportPreview } from "@/lib/types";
@@ -51,8 +50,6 @@ SV20210003,INT101,CAM_THI,Đánh trượt môn
 `;
 
 export default function ImportPage() {
-  const { user } = useApp();
-
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -80,11 +77,10 @@ export default function ImportPage() {
         const form = new FormData();
         form.set("file", f);
         form.set("mode", mode);
-        if (user?.name) form.set("nguoiImport", user.name);
 
         const res = await fetch("/api/exam-status/import", { method: "POST", body: form });
         const body = await res.json();
-        if (!res.ok) throw new Error(body?.detail ?? body?.error ?? `Lỗi ${res.status}`);
+        if (!res.ok) throw new Error(body?.error ?? `Lỗi ${res.status}`);
 
         if (mode === "preview") {
           setPreview(body as ImportPreview);
@@ -102,7 +98,7 @@ export default function ImportPage() {
         setBusy(null);
       }
     },
-    [user?.name, loadHistory],
+    [loadHistory],
   );
 
   function onPick(f: File | null) {

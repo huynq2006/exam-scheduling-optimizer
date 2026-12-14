@@ -19,10 +19,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="vi">
       <body>
-        <DatasetProvider>
-          <AppProvider>{children}</AppProvider>
-        </DatasetProvider>
+        {/* AppProvider đứng ngoài để DatasetProvider biết vai trò người dùng:
+            chỉ giáo vụ mới gọi /api/dataset (route này đã được chặn bằng phiên). */}
+        <AppProvider>
+          <DatasetProvider>{children}</DatasetProvider>
+        </AppProvider>
       </body>
     </html>
   );
 }
+

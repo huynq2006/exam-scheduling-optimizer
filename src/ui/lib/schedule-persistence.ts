@@ -18,6 +18,13 @@ interface SolvedRegistration {
   diem: number | null;
 }
 
+export interface SolvedPlan {
+  sessions: SolvedSession[];
+  registrations: SolvedRegistration[];
+  /** Sinh viên chưa xếp được (chỉ để trả về UI, không ghi vào DB). */
+  unscheduled?: Array<{ maSv: string; maMon: string }>;
+}
+
 interface DatabaseSlotRow extends RowDataPacket {
   ma_khung: number;
   ngay_thi: string;
@@ -165,4 +172,173 @@ export async function approveDraft(id: number) {
     if (active) await connection.execute("UPDATE phuong_an SET trang_thai='LUU_TRU' WHERE ma_pa=?", [active.ma_pa]);
     await connection.execute("UPDATE phuong_an SET trang_thai='DA_CONG_BO' WHERE ma_pa=?", [id]);
   }, true);
+}
+
+type Connection = Parameters<Parameters<typeof masterTransaction>[0]>[0];
+
+/**
+ * Chụp lại khung giờ và so với snapshot bộ giải đã dùng.
+ * Nếu lệch (ai đó sửa `khung_gio` trong lúc xếp lịch) thì không được ghi.
+ */
+async function readAndCheckSlots(connection: Connection, slotSnapshot: Slot[]) {
+  const [rows] = await connection.query<DatabaseSlotRow[]>(
+    `SELECT ma_khung, DATE_FORMAT(ngay_thi, '%Y-%m-%d') AS ngay_thi,
+            ca_thi, IF(SECOND(gio_bat_dau) = 0, TIME_FORMAT(gio_bat_dau, '%H:%i'), TIME_FORMAT(gio_bat_dau, '%H:%i:%s')) AS gio_bat_dau,
+            IF(SECOND(gio_ket_thuc) = 0, TIME_FORMAT(gio_ket_thuc, '%H:%i'), TIME_FORMAT(gio_ket_thuc, '%H:%i:%s')) AS gio_ket_thuc
+       FROM khung_gio
+      ORDER BY ma_khung
+      FOR UPDATE`,
+  );
+  const current = rows.map((row) => ({
+    maKhung: Number(row.ma_khung),
+    ngayThi: row.ngay_thi,
+    caThi: Number(row.ca_thi),
+    gioBd: row.gio_bat_dau,
+    gioKt: row.gio_ket_thuc,
+  }));
+  const expected = [...slotSnapshot].sort((a, b) => a.maKhung - b.maKhung);
+  const changed =
+    current.length !== expected.length ||
+    current.some((slot, index) => {
+      const want = expected[index];
+      return (
+        slot.maKhung !== want.maKhung ||
+        slot.ngayThi !== want.ngayThi ||
+        slot.caThi !== want.caThi ||
+        slot.gioBd !== want.gioBd ||
+        slot.gioKt !== want.gioKt
+      );
+    });
+  if (changed) {
+    throw new ScheduleConflictError(
+      "Khung giờ đã thay đổi trong lúc đang xếp lịch. Hãy tải lại dữ liệu và chạy lại.",
+    );
+  }
+  return current;
+}
+
+/** Ghi một phương án (phuong_an + lich_thi + dang_ky_thi) ở trạng thái NHAP. */
+async function insertPlan(connection: Connection, plan: SolvedPlan, note: string) {
+  const sessionById = new Map<number, SolvedSession>();
+  for (const session of plan.sessions) {
+    if (sessionById.has(session.ma_lich)) {
+      throw new ScheduleConflictError("Bộ giải trả về mã ca thi bị trùng.");
+    }
+    sessionById.set(session.ma_lich, session);
+  }
+
+  const registrationsBySession = new Map<number, number>();
+  for (const registration of plan.registrations) {
+    if (!sessionById.has(registration.ma_lich)) {
+      throw new ScheduleConflictError("Đăng ký thi tham chiếu ca thi không tồn tại.");
+    }
+    registrationsBySession.set(
+      registration.ma_lich,
+      (registrationsBySession.get(registration.ma_lich) ?? 0) + 1,
+    );
+  }
+  if (plan.sessions.some((session) => !registrationsBySession.has(session.ma_lich))) {
+    throw new ScheduleConflictError("Có ca thi không có sinh viên được xếp.");
+  }
+
+  const [planResult] = await connection.execute<ResultSetHeader>(
+    "INSERT INTO phuong_an (ten_pa, trang_thai, ghi_chu) VALUES (?, 'NHAP', ?)",
+    ["Phương án xếp lịch tự động", note.slice(0, 255)],
+  );
+  const maPa = Number(planResult.insertId);
+
+  const sessionIds = new Map<number, number>();
+  for (const session of plan.sessions) {
+    const [insertResult] = await connection.execute<ResultSetHeader>(
+      "INSERT INTO lich_thi (ma_pa, ma_mon, ma_phong, ma_khung) VALUES (?, ?, ?, ?)",
+      [maPa, session.ma_mon, session.ma_phong, session.ma_khung],
+    );
+    sessionIds.set(session.ma_lich, Number(insertResult.insertId));
+  }
+
+  // Chỗ ngồi là phần lớn nhất (hàng nghìn dòng): ghi theo lô thay vì mỗi dòng
+  // một round-trip. Trong transaction nên hoặc tất cả cùng rollback.
+  const registrationRows: Array<[string, number, number, number | null]> = [];
+  for (const registration of plan.registrations) {
+    const maLich = sessionIds.get(registration.ma_lich);
+    if (maLich === undefined) {
+      throw new ScheduleConflictError("Không ánh xạ được ca thi cho đăng ký sinh viên.");
+    }
+    registrationRows.push([registration.ma_sv, maLich, registration.so_may, registration.diem]);
+  }
+  const BATCH = 500;
+  for (let start = 0; start < registrationRows.length; start += BATCH) {
+    await connection.query(
+      "INSERT INTO dang_ky_thi (ma_sv, ma_lich, so_may, diem) VALUES ?",
+      [registrationRows.slice(start, start + BATCH)],
+    );
+  }
+
+  return { maPa, sessionIds };
+}
+
+/** Kiểm tra phương án vừa ghi bằng view v_vi_pham (rỗng = hợp lệ). */
+async function assertNoViolations(connection: Connection, maPa: number, label: string) {
+  const [rows] = await connection.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS count FROM v_vi_pham WHERE ma_pa = ?",
+    [maPa],
+  );
+  if (Number(rows[0]?.count ?? 0) > 0) {
+    throw new ScheduleConflictError(
+      `Phương án ${label} vi phạm ràng buộc dữ liệu; chưa được công bố.`,
+    );
+  }
+}
+
+/** Đưa một phương án lên DA_CONG_BO, phương án cũ chuyển LUU_TRU. */
+async function markPublished(connection: Connection, maPa: number) {
+  await connection.execute(
+    "UPDATE phuong_an SET trang_thai = 'LUU_TRU' WHERE trang_thai = 'DA_CONG_BO'",
+  );
+  await connection.execute("UPDATE phuong_an SET trang_thai = 'DA_CONG_BO' WHERE ma_pa = ?", [
+    maPa,
+  ]);
+}
+
+export interface BothPlansResult {
+  maPaCpSat: number;
+  maPaGa: number;
+  maPaPublished: number;
+  publishedAlgorithm: "CP-SAT" | "GA";
+  sessionIds: Map<number, number>;
+}
+
+/**
+ * Ghi CẢ HAI phương án trong cùng một transaction, công bố phương án thắng.
+ *
+ * Phương án còn lại được giữ ở trạng thái `NHAP` (bản nháp): vẫn nằm trong DB để
+ * đối chiếu/kiểm toán, sinh viên không thấy vì `v_lich_thi_cong_bo` chỉ đọc
+ * phương án `DA_CONG_BO`, và trigger vẫn cho phép sửa nếu muốn dùng sau.
+ */
+export async function publishBothPlans(
+  cpPlan: SolvedPlan,
+  gaPlan: SolvedPlan,
+  slotSnapshot: Slot[],
+  winner: "CP-SAT" | "GA",
+): Promise<BothPlansResult> {
+  return masterTransaction(async (connection) => {
+    await readAndCheckSlots(connection, slotSnapshot);
+
+    const cp = await insertPlan(connection, cpPlan, "CP-SAT · tạo từ giao diện (chạy song song).");
+    await assertNoViolations(connection, cp.maPa, "CP-SAT");
+
+    const ga = await insertPlan(connection, gaPlan, "GA · tạo từ giao diện (chạy song song).");
+    await assertNoViolations(connection, ga.maPa, "GA");
+
+    const published = winner === "GA" ? ga : cp;
+    await markPublished(connection, published.maPa);
+
+    return {
+      maPaCpSat: cp.maPa,
+      maPaGa: ga.maPa,
+      maPaPublished: published.maPa,
+      publishedAlgorithm: winner,
+      sessionIds: published.sessionIds,
+    };
+  });
 }

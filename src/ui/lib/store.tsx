@@ -8,15 +8,15 @@ import {
   useMemo,
   useState,
 } from "react";
-import { ACCOUNTS, DEFAULT_PARAMS } from "./data";
+import { DEFAULT_PARAMS } from "./data";
 import type { SolveResult, SolverParams, User } from "./types";
 
-// v3: thêm vai trò sinh viên. Người dùng cũ (v2) chỉ có username giáo vụ nên
-// phải đọc lại từ đầu thay vì cố suy ra user từ chuỗi username.
-const STORAGE_KEY = "exam-scheduler-cpsat-v3";
+// v4: phiên đăng nhập do server quản lý bằng cookie HttpOnly có chữ ký, nên
+// KHÔNG lưu `user` trong localStorage nữa (trước đây chỉ cần sửa localStorage là
+// thành giáo vụ). Chỉ tham số bộ giải và kết quả lần chạy gần nhất nằm ở máy.
+const STORAGE_KEY = "exam-scheduler-cpsat-v4";
 
 interface PersistedState {
-  user: User | null;
   params: SolverParams;
   result: SolveResult | null;
 }
@@ -27,6 +27,7 @@ interface LoginResult {
 }
 
 interface AppState extends PersistedState {
+  user: User | null;
   hydrated: boolean;
   login: (username: string, password: string) => Promise<LoginResult>;
   logout: () => void;
@@ -37,90 +38,83 @@ interface AppState extends PersistedState {
 
 const AppContext = createContext<AppState | null>(null);
 
-function initialState(): PersistedState {
-  return { user: null, params: DEFAULT_PARAMS, result: null };
-}
-
-/** Tài khoản nội bộ (giáo vụ) nằm trong bundle; sinh viên tra từ MySQL. */
-function findLocalAccount(username: string) {
-  const key = username.trim().toLowerCase();
-  return ACCOUNTS.find((a) => a.username.toLowerCase() === key) ?? null;
+function initialState(): PersistedState & { user: User | null } {
+  return { params: DEFAULT_PARAMS, result: null, user: null };
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<PersistedState>(initialState);
+  const [state, setState] = useState<PersistedState & { user: User | null }>(initialState);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
+
+    // 1. Tham số và kết quả lần chạy trước (không phải dữ liệu nhạy cảm).
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<PersistedState>;
-        setState((prev) => ({ ...prev, ...parsed, params: {...DEFAULT_PARAMS, ...parsed.params} }));
+        setState((prev) => ({
+          ...prev,
+          params: { ...DEFAULT_PARAMS, ...parsed.params },
+          result: parsed.result ?? null,
+        }));
       }
     } catch {
       /* dữ liệu hỏng thì dùng mặc định */
     }
-    setHydrated(true);
+
+    // 2. Phiên đăng nhập: hỏi server, vì cookie HttpOnly mà client thì không đọc
+    //    được nội dung. Không có phiên -> ở lại trạng thái chưa đăng nhập.
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then(async (res) => (res.ok ? ((await res.json()) as { user: User | null }) : null))
+      .then((body) => {
+        if (!cancelled && body?.user) setState((prev) => ({ ...prev, user: body.user }));
+      })
+      .catch(() => {
+        /* mất mạng: coi như chưa đăng nhập */
+      })
+      .finally(() => {
+        if (!cancelled) setHydrated(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ params: state.params, result: state.result } satisfies PersistedState),
+      );
     } catch {
       /* bỏ qua khi trình duyệt chặn lưu trữ */
     }
-  }, [state, hydrated]);
+  }, [state.params, state.result, hydrated]);
 
   const login = useCallback(async (username: string, password: string): Promise<LoginResult> => {
     const raw = username.trim();
     if (!raw) return { ok: false, message: "Vui lòng nhập tên đăng nhập hoặc mã sinh viên." };
 
-    // 1. Tài khoản nội bộ (giáo vụ).
-    const local = findLocalAccount(raw);
-    if (local) {
-      if (local.password !== password) return { ok: false, message: "Mật khẩu không đúng." };
-      const { password: _password, ...user } = local;
-      setState((prev) => ({ ...prev, user }));
-      return { ok: true, message: "" };
-    }
-
-    // 2. Sinh viên: mã số sinh viên, mật khẩu trùng mã. Tra trong MySQL.
     try {
-      const res = await fetch("/api/student/login", {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ maSv: raw, password }),
+        body: JSON.stringify({ username: raw, password }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => null)) as
+        | { user?: User; error?: string }
+        | null;
 
-      if (!res.ok) {
+      if (!res.ok || !data?.user) {
         return { ok: false, message: data?.error ?? `Đăng nhập thất bại (${res.status}).` };
       }
 
-      const s = data.student as {
-        maSv: string;
-        hoTen: string;
-        lop: string;
-        khoa: string;
-        khoaHoc: number;
-        email: string;
-      };
-
-      const user: User = {
-        username: s.maSv,
-        name: s.hoTen,
-        dept: `Lớp ${s.lop} · ${s.khoa}`,
-        email: s.email,
-        role: "sinhvien",
-        maSv: s.maSv,
-        lop: s.lop,
-        khoa: s.khoa,
-        khoaHoc: s.khoaHoc,
-      };
-
-      setState((prev) => ({ ...prev, user }));
+      // Server đã đặt cookie phiên; client chỉ giữ bản sao để hiển thị.
+      setState((prev) => ({ ...prev, user: data.user as User }));
       return { ok: true, message: "" };
     } catch (err) {
       return {
@@ -131,7 +125,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    setState((prev) => ({ ...prev, user: null }));
+    // Nhờ server xoá cookie HttpOnly; lỗi mạng cũng không sao vì client đã bỏ
+    // trạng thái và middleware sẽ chặn ngay khi cookie hết hạn.
+    void fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    setState((prev) => ({ ...prev, user: null, result: null }));
   }, []);
 
   const saveParams = useCallback((params: SolverParams) => {
@@ -150,6 +147,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify(params),
       });
       const data = await res.json();
+
+      if (res.status === 401) {
+        // Phiên đã hết hạn (cookie 8 giờ): bỏ user để AppShell đưa về trang đăng nhập.
+        setState((prev) => ({ ...prev, user: null }));
+        return { ok: false, message: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." };
+      }
 
       if (!res.ok) {
         return { ok: false, message: data?.error ?? `Bộ giải trả về lỗi ${res.status}.` };
@@ -191,6 +194,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           dailyExcess: data.stats?.daily_excess,
           shortRest: data.stats?.short_rest,
           peakRooms: data.stats?.peak_rooms,
+          algorithm: data.stats?.algorithm ?? data.algorithm ?? "CP-SAT",
         },
         ranAt: new Date().toISOString(),
         params,
@@ -199,7 +203,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => ({ ...prev, result }));
       return {
         ok: true,
-        message: `Phương án #${data.maPa} đã được lưu để duyệt.`,
+        message: `Phương án #${data.maPa} đã được lưu để duyệt (thuật toán ${
+          data.algorithm ?? data.stats?.algorithm ?? "CP-SAT"
+        }).`,
       };
     } catch (err) {
       return { ok: false, message: `Không gọi được API bộ giải: ${(err as Error).message}` };

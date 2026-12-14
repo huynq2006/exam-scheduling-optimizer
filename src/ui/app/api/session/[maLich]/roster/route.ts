@@ -1,19 +1,24 @@
 import { NextResponse } from "next/server";
+import { requireRole } from "@/lib/auth";
 import { fetchRoster } from "@/lib/status";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Danh sách sinh viên của một ca thi, kèm trạng thái dự thi.
+ * Danh sách sinh viên của một ca thi, kèm trạng thái dự thi. CHỈ GIÁO VỤ.
  *
  * Sinh viên bị cấm thi vẫn nằm trong danh sách: phòng thi cần đủ người để
- * đối chiếu giấy tờ, trạng thái chỉ để tô màu và ghi chú.
+ * đối chiếu giấy tờ, trạng thái chỉ để tô màu và ghi chú. Vì vậy response này
+ * chứa dữ liệu cá nhân của cả một ca — không được để lộ ra ngoài.
  */
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ maLich: string }> },
 ) {
+  const auth = await requireRole("giaovu");
+  if (!auth.ok) return auth.response;
+
   const { maLich: raw } = await params;
   const maLich = Number(raw);
 
@@ -31,9 +36,7 @@ export async function GET(
       chuaNopHocPhi: roster.filter((r) => r.trangThai === "CHUA_NOP_HOC_PHI").length,
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: "Không đọc được danh sách sinh viên của ca thi.", detail: (err as Error).message },
-      { status: 503 },
-    );
+    console.error("[api:roster] Không đọc được danh sách sinh viên của ca thi.", err);
+    return NextResponse.json({ error: "Không đọc được danh sách sinh viên của ca thi." }, { status: 503 });
   }
 }

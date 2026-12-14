@@ -1,29 +1,13 @@
-import type { SolverParams, User } from "./types";
+import type { SolverParams } from "./types";
 
-/* ------------------------------------------------------------------ */
-/* Tài khoản demo                                                      */
-/* Một vai trò duy nhất: giáo vụ làm toàn bộ công việc xếp lịch,       */
-/* kể cả chỉnh mức ưu tiên.                                            */
-/*                                                                     */
-/* Lưu ý: đây là tài khoản đăng nhập, KHÔNG phải dữ liệu nghiệp vụ.    */
-/* Học phần / phòng máy / khung giờ / sinh viên / đăng ký môn đọc từ   */
-/* MySQL qua `lib/dataset.tsx` và `lib/repository.ts`.                 */
-/* ------------------------------------------------------------------ */
-
-export interface Account extends User {
-  password: string;
-}
-
-export const ACCOUNTS: Account[] = [
-  {
-    username: "giaovu",
-    password: "giaovu",
-    name: "Nguyễn Thị Mai",
-    dept: "Phòng Đào tạo",
-    email: "ntmai@university.edu.vn",
-    role: "giaovu",
-  },
-];
+/*
+ * Tài khoản đăng nhập KHÔNG còn nằm trong bundle này.
+ *
+ * Trước đây giáo vụ/giaovu kèm mật khẩu được khai báo ngay tại file này, nên bị
+ * đóng gói vào JS gửi xuống trình duyệt: mở DevTools là đọc được. Giờ giáo vụ
+ * đọc từ biến môi trường phía server (GIAOVU_USERNAME / GIAOVU_PASSWORD, xem
+ * `lib/auth.ts`), còn sinh viên tra trong MySQL — mật khẩu không rời khỏi server.
+ */
 
 /* ------------------------------------------------------------------ */
 /* Tham số mặc định của hàm mục tiêu và bộ giải                        */

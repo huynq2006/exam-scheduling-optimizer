@@ -33,17 +33,18 @@ riêng, không sửa `dang_ky_thi`.
 
 | Actor | Đăng nhập bằng | Làm được |
 |---|---|---|
-| Giáo vụ | tài khoản nội bộ (`giaovu`) | Toàn bộ luồng nạp, xếp lịch, tra cứu, cấu hình |
+| Giáo vụ | `GIAOVU_USERNAME` / `GIAOVU_PASSWORD` trong `.env` (mặc định `giaovu`/`giaovu`) | Toàn bộ luồng nạp, xếp lịch, tra cứu, cấu hình |
 | Sinh viên | MSSV (mật khẩu = MSSV) | Chỉ xem lịch thi và phòng máy của mình |
 | Quản trị viên | — | Chưa có màn hình riêng; tham số bộ giải đang nằm trong tầm giáo vụ |
 
-Điều hướng theo vai trò nằm ở `src/ui/components/app-shell.tsx`: mỗi vai trò có một
-danh sách route riêng, mở route của vai trò khác sẽ bị đẩy về trang chủ của mình.
+Điều hướng theo vai trò nằm ở `src/ui/components/app-shell.tsx` + `src/ui/middleware.ts`: mỗi vai trò
+có một danh sách route riêng, mở route của vai trò khác sẽ bị đẩy về trang chủ của mình, và mọi API
+đều kiểm tra phiên bằng `requireRole()`.
 
-> **Lưu ý bảo mật:** đăng nhập sinh viên hiện chỉ xác nhận "mã này có trong danh sách",
-> mật khẩu trùng MSSV. Đây không phải cơ chế xác thực thật. Đã ghi chú trong
-> `app/api/student/login/route.ts`. Nếu triển khai thật phải thay bằng mật khẩu riêng
-> + session cookie.
+> **Lưu ý bảo mật:** mật khẩu sinh viên vẫn là MSSV (quy ước của đồ án, không phải xác thực mạnh),
+> nhưng từ bản này mọi thứ đều đi qua **cookie phiên HttpOnly có chữ ký HMAC** do server đặt:
+> `POST /api/auth/login` → `Set-Cookie: exam_session` (8 giờ). Mật khẩu giáo vụ không còn nằm trong
+> bundle JS; `/api/student/login` chỉ còn là alias tương thích ngược của `/api/auth/login`.
 
 ---
 
@@ -507,20 +508,24 @@ Tất cả route đặt `runtime = "nodejs"` và `dynamic = "force-dynamic"`.
 
 | Method | Đường dẫn | Vào | Ra |
 |---|---|---|---|
-| GET | `/api/dataset` | — | `{subjects, rooms, slots, students, enrollment, source, fetchedAt}` |
+| POST | `/api/auth/login` | `{username\|maSv, password}` | `{user}` + `Set-Cookie: exam_session` |
+| POST | `/api/auth/logout` | — | `{ok}` + xoá cookie |
+| GET | `/api/auth/me` | — | `{user}` hoặc `{user:null}` |
+| GET | `/api/dataset` | — | `{subjects, rooms, slots, studentCount, enrollment, source, fetchedAt}` |
 | GET | `/api/exam-status` | — | `{statuses: StudentExamStatus[]}` |
 | POST | `/api/exam-status` | `{maSv, maMon?, trangThai, lyDo?}` | `{ok, maSv, maMon, trangThai}` |
 | DELETE | `/api/exam-status` | `?maSv=&maMon=` | `{ok, maSv, maMon}` |
 | GET | `/api/exam-status/import` | — | `{history: [...]}` |
-| POST | `/api/exam-status/import` | form: `file`, `mode`, `nguoiImport` | preview hoặc commit result |
+| POST | `/api/exam-status/import` | form: `file`, `mode` (người nạp lấy từ phiên) | preview hoặc commit result |
 | GET | `/api/session/{maLich}/roster` | — | `{maLich, roster, total, biCamThi, chuaNopHocPhi}` |
-| GET | `/api/students` | `?q=&maMon=&lop=&trangThai=&limit=` | `{students, classes, total, fetchedAt}` |
+| GET | `/api/students` | `?q=&maMon=&lop=&trangThai=&limit=` (limit ≤ 200) | `{students, classes, total, fetchedAt}` |
 | POST | `/api/solve` | `SolverParams` | `{sessions, registrations, unscheduled, stats, python}` |
-| POST | `/api/student/login` | `{maSv, password}` | `{student}` |
+| POST | `/api/student/login` | `{maSv, password}` | `{user}` + `Set-Cookie` (alias) |
 | GET | `/api/student/{maSv}/schedule` | — | `{student, exams, published, fetchedAt}` |
 
-Mã lỗi dùng chung: `400` dữ liệu vào sai, `401` sai mật khẩu, `404` không tồn tại,
-`409` thiếu dữ liệu đầu vào để xếp lịch, `413` file quá lớn, `503` lỗi DB hoặc bộ giải.
+Mã lỗi dùng chung: `400` dữ liệu vào sai, `401` chưa đăng nhập/sai thông tin đăng nhập,
+`403` sai vai trò (hoặc sinh viên xem lịch người khác), `404` không tồn tại, `409` thiếu dữ liệu
+đầu vào để xếp lịch, `413` file quá lớn, `429` sai quá nhiều lần, `503` lỗi DB hoặc bộ giải.
 
 Mọi phản hồi lỗi đều có dạng `{error: string, detail?: string}`. `error` là câu tiếng Việt
 hiển thị được cho người dùng; `detail` là thông tin kỹ thuật, chỉ để gỡ lỗi.

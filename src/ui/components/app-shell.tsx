@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Database,
   FileUp,
+  FlaskConical,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -37,6 +38,7 @@ const GIAOVU_NAV: NavItem[] = [
   { href: "/schedule-settings", label: "Cấu hình xếp lịch", icon: SlidersHorizontal, group: "Xếp và công bố lịch" },
   { href: "/schedule-run", label: "Xếp lịch thi", icon: Play, group: "Xếp và công bố lịch" },
   { href: "/published-schedule", label: "Lịch thi công bố", icon: Table2, group: "Xếp và công bố lịch" },
+  { href: "/algorithm-compare", label: "So sánh thuật toán", icon: FlaskConical, group: "Đối chứng thuật toán" },
 ];
 
 const SINHVIEN_NAV: NavItem[] = [

@@ -76,7 +76,7 @@ export default function InputsPage() {
     window.history.pushState(null, "", url);
     setTab(next);
   }
-  const { subjects: SUBJECTS, rooms: ROOMS, slots: SLOTS, students: STUDENTS, enrollment: ENROLLMENT, loading, error, reload } = useDataset();
+  const { subjects: SUBJECTS, rooms: ROOMS, slots: SLOTS, studentCount: STUDENT_COUNT, enrollment: ENROLLMENT, loading, error, reload } = useDataset();
 
   const workingRooms = ROOMS.filter((r) => r.tinhTrang === "Working");
   const examDays = new Set(SLOTS.map((s) => s.ngayThi)).size;
@@ -122,7 +122,7 @@ export default function InputsPage() {
           { label: "Học phần cần thi", value: `${SUBJECTS.length}`, hint: "Theo danh mục học phần" },
           { label: "Phòng dùng được", value: `${workingRooms.length}`, hint: `trên ${ROOMS.length} phòng` },
           { label: "Ngày thi", value: `${examDays}`, hint: `${SLOTS.length} khung giờ` },
-          { label: "Lượt đăng ký môn", value: `${ENROLLMENT.length}`, hint: `${STUDENTS.length} sinh viên` },
+          { label: "Lượt đăng ký môn", value: `${ENROLLMENT.length}`, hint: `${STUDENT_COUNT} sinh viên` },
         ].map((s) => (
           <div key={s.label} className="surface p-3.5">
             <p className="text-[11.5px] text-ink-500">{s.label}</p>

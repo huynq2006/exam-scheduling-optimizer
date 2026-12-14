@@ -2,7 +2,7 @@
  * Nhãn hiển thị cho giáo vụ.
  *
  * Nguyên tắc: mọi chữ trên màn hình phải đọc được bằng ngôn ngữ nghiệp vụ.
- * Ký hiệu của mô hình (|C|, n[c], f[c,r], α, β, γ, Z1, Z2, OPTIMAL) chỉ được
+ * Ký hiệu của mô hình (|C|, n[c], f[c,r], dailyWeight, restWeight, roomWeight, OPTIMAL) chỉ được
  * xuất hiện ở phần phụ, dạng chú thích nhỏ, cho người muốn đối chiếu.
  * ========================================================================== */
 
@@ -30,6 +30,11 @@ export const STATUS_LABEL: Record<
     text: "Không xếp được",
     plain: "Không có cách xếp nào thoả toàn bộ điều kiện. Cần xem lại dữ liệu.",
     tone: "danger",
+  },
+  GA: {
+    text: "Đã xếp xong (GA)",
+    plain: "Phương án do thuật toán di truyền tạo ra; không chứng minh được là tối ưu.",
+    tone: "warning",
   },
 };
 

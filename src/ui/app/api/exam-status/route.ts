@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireRole } from "@/lib/auth";
 import { clearStatus, fetchAllStatuses, upsertStatus } from "@/lib/status";
 import type { ExamStatus } from "@/lib/types";
 
@@ -7,21 +8,30 @@ export const dynamic = "force-dynamic";
 
 const VALID: ExamStatus[] = ["CHUA_NOP_HOC_PHI", "CAM_THI"];
 
-/** Toàn bộ trạng thái đang có hiệu lực. */
+/** Toàn bộ trạng thái đang có hiệu lực. CHỈ GIÁO VỤ (kèm mã sinh viên + lý do). */
 export async function GET() {
+  const auth = await requireRole("giaovu");
+  if (!auth.ok) return auth.response;
+
   try {
     const statuses = await fetchAllStatuses();
     return NextResponse.json({ statuses });
   } catch (err) {
-    return NextResponse.json(
-      { error: "Không đọc được trạng thái dự thi.", detail: (err as Error).message },
-      { status: 503 },
-    );
+    console.error("[api:exam-status] Không đọc được trạng thái dự thi.", err);
+    return NextResponse.json({ error: "Không đọc được trạng thái dự thi." }, { status: 503 });
   }
 }
 
-/** Đặt hoặc cập nhật trạng thái cho một sinh viên. */
+/**
+ * Đặt hoặc cập nhật trạng thái cho một sinh viên. CHỈ GIÁO VỤ.
+ *
+ * Người thực hiện lấy từ phiên đăng nhập, không lấy từ body (trước đây CSV import
+ * nhận `nguoiImport` do client gửi nên có thể mạo danh).
+ */
 export async function POST(request: Request) {
+  const auth = await requireRole("giaovu");
+  if (!auth.ok) return auth.response;
+
   let body: {
     maSv?: string;
     maMon?: string | null;
@@ -54,15 +64,16 @@ export async function POST(request: Request) {
     await upsertStatus({ maSv, maMon, trangThai, lyDo }, "THU_CONG");
     return NextResponse.json({ ok: true, maSv, maMon, trangThai });
   } catch (err) {
-    return NextResponse.json(
-      { error: "Không lưu được trạng thái.", detail: (err as Error).message },
-      { status: 503 },
-    );
+    console.error("[api:exam-status] Không lưu được trạng thái.", err);
+    return NextResponse.json({ error: "Không lưu được trạng thái." }, { status: 503 });
   }
 }
 
-/** Bỏ đánh dấu, đưa sinh viên về trạng thái bình thường. */
+/** Bỏ đánh dấu, đưa sinh viên về trạng thái bình thường. CHỈ GIÁO VỤ. */
 export async function DELETE(request: Request) {
+  const auth = await requireRole("giaovu");
+  if (!auth.ok) return auth.response;
+
   const url = new URL(request.url);
   const maSv = (url.searchParams.get("maSv") ?? "").trim().toUpperCase();
   const maMonRaw = url.searchParams.get("maMon");
@@ -76,9 +87,8 @@ export async function DELETE(request: Request) {
     await clearStatus(maSv, maMon);
     return NextResponse.json({ ok: true, maSv, maMon });
   } catch (err) {
-    return NextResponse.json(
-      { error: "Không xoá được trạng thái.", detail: (err as Error).message },
-      { status: 503 },
-    );
+    console.error("[api:exam-status] Không xoá được trạng thái.", err);
+    return NextResponse.json({ error: "Không xoá được trạng thái." }, { status: 503 });
   }
 }
+
