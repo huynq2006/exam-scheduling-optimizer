@@ -467,7 +467,7 @@ function RoomsTab({ rooms: ROOMS }: { rooms: Room[] }) {
           desc={
             chosen
               ? "Đã lọc theo hình thức thi và phần mềm của " + chosen.tenMon + "."
-              : "Mỗi phòng xếp tối đa 30 sinh viên mỗi ca."
+              : "Phòng máy có tối đa 30 máy. Mỗi ca, một phòng thi nhận tối đa 30 sinh viên."
           }
         />
         <select

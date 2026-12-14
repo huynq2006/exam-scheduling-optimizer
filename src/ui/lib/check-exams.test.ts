@@ -20,7 +20,7 @@ const lab: Room = {
   tang: 2,
   loaiPhong: "Lab",
   sucChua: 30,
-  sucChuaVatLy: 60,
+  sucChuaVatLy: 30,
   heDieuHanh: "Windows",
   tinhTrang: "Working",
   phanMem: ["SQL"],

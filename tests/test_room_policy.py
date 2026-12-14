@@ -3,7 +3,7 @@ from datetime import date, time
 
 import pytest
 
-from scripts.generate_data import generated_exam_schedule, rebalance_sessions
+from scripts.generate_data import generated_exam_schedule, generated_rooms, rebalance_sessions
 from src.algo.exam_scheduler import schedule_cp_sat
 
 
@@ -33,7 +33,18 @@ def schedule(request):
     return run
 
 
-@pytest.mark.parametrize("capacities, expected", [([60], [30]), ([18], [18]), ([60, 60], [20, 30])])
+def test_generated_labs_have_at_most_thirty_machines(monkeypatch):
+    monkeypatch.setattr("scripts.generate_data.random.choice", max)
+    rooms = generated_rooms(8, paper_rooms=2)
+    assert [r["suc_chua"] for r in rooms if r["loai_phong"] == "Lab"] == [30] * 6
+    assert [r["suc_chua"] for r in rooms if r["loai_phong"] == "Classroom"] == [60, 60]
+
+
+@pytest.mark.parametrize("capacities, expected", [
+    ([30], [30]), ([30, 30], [20, 30]), ([18], [18]),
+    # Defensive check for imported data predating the lab limit.
+    ([60], [30]), ([60, 60], [20, 30]),
+])
 def test_fifty_students_one_slot(schedule, capacities, expected):
     rooms = [room(str(i), cap) for i, cap in enumerate(capacities)]
     students = [str(i) for i in range(50)]
