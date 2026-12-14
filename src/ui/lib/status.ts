@@ -1,13 +1,7 @@
-import { execute, query } from "./db";
+import { execute, masterTransaction, query } from "./db";
 import { missingColumns, parseCsv, toDraftRows } from "./csv";
 import { effectiveStatus } from "./status-shared";
-import type {
-  ExamStatus,
-  ImportPreview,
-  ImportPreviewRow,
-  RosterEntry,
-  StudentExamStatus,
-} from "./types";
+import type { ExamStatus, ImportPreview, ImportPreviewRow, RosterEntry, StudentExamStatus } from "./types";
 
 /* ==================================================================== */
 /* Trạng thái dự thi                                                    */
@@ -159,25 +153,49 @@ export interface StatusInput {
   lyDo: string | null;
 }
 
-/**
- * Đặt trạng thái cho một sinh viên. Ghi đè nếu đã có dòng cùng phạm vi.
- *
- * Dùng ON DUPLICATE KEY UPDATE dựa trên uq_tt_sv_mon: (ma_sv, ma_mon_key),
- * nên "cấm toàn bộ" và "cấm môn X" là hai dòng độc lập, không đè nhau.
- */
+export class StatusInputError extends Error {}
+
+function scopeError(
+  student: string,
+  subject: string | null,
+  exists: boolean,
+  knownSubject: boolean,
+  registered: boolean,
+): string | undefined {
+  if (!exists) return `Không tìm thấy sinh viên ${student}. Kiểm tra lại mã sinh viên.`;
+  if (subject && !knownSubject) return `Không tìm thấy học phần ${subject} trong danh mục môn thi.`;
+  if (subject && !registered) return `Sinh viên ${student} chưa đăng ký học phần ${subject}.`;
+  return undefined;
+}
+
+// Kiểm tra lại khi ghi vì đăng ký có thể thay đổi sau bước xem trước CSV.
 export async function upsertStatus(
   input: StatusInput,
   nguon: StudentExamStatus["nguon"] = "THU_CONG",
 ): Promise<void> {
-  await execute(
-    `INSERT INTO trang_thai_thi (ma_sv, ma_mon, trang_thai, ly_do, nguon)
-     VALUES (?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE
-       trang_thai = VALUES(trang_thai),
-       ly_do     = VALUES(ly_do),
-       nguon     = VALUES(nguon)`,
-    [input.maSv, input.maMon, input.trangThai, input.lyDo, nguon],
-  );
+  const { maSv, maMon } = input;
+  await masterTransaction(async (connection) => {
+    const [scope] = await query<{ subject: string | null; registered: string | null }>(
+      `SELECT m.ma_mon AS subject, d.ma_mon AS registered
+         FROM sinh_vien sv
+         LEFT JOIN mon_thi m ON m.ma_mon = ?
+         LEFT JOIN dang_ky_mon d ON d.ma_sv = sv.ma_sv AND d.ma_mon = m.ma_mon
+        WHERE sv.ma_sv = ? FOR SHARE`,
+      [maMon, maSv],
+      connection,
+    );
+    const error = scopeError(maSv, maMon, !!scope, !!scope?.subject, !!scope?.registered);
+    if (error) throw new StatusInputError(error);
+    await connection.execute(
+      `INSERT INTO trang_thai_thi (ma_sv, ma_mon, trang_thai, ly_do, nguon)
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         trang_thai = VALUES(trang_thai),
+         ly_do = VALUES(ly_do),
+         nguon = VALUES(nguon)`,
+      [maSv, maMon, input.trangThai, input.lyDo, nguon],
+    );
+  });
 }
 
 /** Bỏ đánh dấu: sinh viên trở lại bình thường. */
@@ -261,6 +279,7 @@ export async function previewImport(fileName: string, text: string): Promise<Imp
     const rows = await query<{ ma_sv: string; ho_ten: string; lop: string }>(
       `SELECT ma_sv, ho_ten, lop FROM sinh_vien WHERE ma_sv IN (${placeholders})`,
       codes,
+      "master",
     );
     for (const r of rows) known.set(r.ma_sv, { hoTen: r.ho_ten, lop: r.lop });
   }
@@ -268,17 +287,26 @@ export async function previewImport(fileName: string, text: string): Promise<Imp
   // Và toàn bộ mã học phần, để bắt lỗi gõ sai mã môn ngay ở bước xem trước.
   // Nếu bỏ qua bước này, dòng sai sẽ nổ ở FOREIGN KEY giữa lúc ghi và người
   // dùng chỉ thấy một câu lỗi SQL khó hiểu.
-  const monCodes = Array.from(
-    new Set(drafts.map((d) => d.maMon).filter((m): m is string => Boolean(m))),
-  );
+  const monCodes = Array.from(new Set(drafts.map((d) => d.maMon).filter((m): m is string => Boolean(m))));
   const knownSubjects = new Set<string>();
   if (monCodes.length) {
     const placeholders = monCodes.map(() => "?").join(",");
     const rows = await query<{ ma_mon: string }>(
       `SELECT ma_mon FROM mon_thi WHERE ma_mon IN (${placeholders})`,
       monCodes,
+      "master",
     );
     for (const r of rows) knownSubjects.add(r.ma_mon);
+  }
+
+  const registrations = new Set<string>();
+  if (codes.length && monCodes.length) {
+    const pairs = await query<{ ma_sv: string; ma_mon: string }>(
+      "SELECT ma_sv, ma_mon FROM dang_ky_mon WHERE ma_sv IN (?) AND ma_mon IN (?)",
+      [codes, monCodes],
+      "master",
+    );
+    for (const pair of pairs) registrations.add(`${pair.ma_sv}::${pair.ma_mon}`);
   }
 
   const seen = new Set<string>();
@@ -294,11 +322,8 @@ export async function previewImport(fileName: string, text: string): Promise<Imp
       trungLap += 1;
       loi = "Trùng mã trong cùng file (đã có dòng trước đó)";
     }
-    if (!loi && !known.has(d.maSv)) {
-      loi = "Mã sinh viên không có trong hệ thống";
-    }
-    if (!loi && d.maMon && !knownSubjects.has(d.maMon)) {
-      loi = `Mã học phần "${d.maMon}" không có trong danh mục môn thi`;
+    if (!loi) {
+      loi = scopeError(d.maSv, d.maMon, known.has(d.maSv), knownSubjects.has(d.maMon ?? ""), registrations.has(key));
     }
     if (!loi) seen.add(key);
 
@@ -324,7 +349,7 @@ export async function previewImport(fileName: string, text: string): Promise<Imp
     tongDong: rows.length,
     hopLe: hopLe.length,
     khop: hopLe.length,
-    khongTonTai: rows.filter((r) => r.loi === "Mã sinh viên không có trong hệ thống").length,
+    khongTonTai: rows.filter((r) => r.maSv && !known.has(r.maSv)).length,
     trungLap,
     errors,
     rows,
@@ -377,7 +402,7 @@ export async function commitImport(
       );
       ok += 1;
     } catch (err) {
-      failures.push({ dong: r.dong, maSv: r.maSv, lyDo: (err as Error).message });
+      failures.push({ dong: r.dong, maSv: r.maSv, lyDo: err instanceof StatusInputError ? err.message : "Không lưu được trạng thái. Vui lòng thử lại." });
     }
   }
 
@@ -408,6 +433,7 @@ export interface StudentQuery {
   lop?: string;
   trangThai?: ExamStatus | "BINH_THUONG";
   limit?: number;
+  offset?: number;
 }
 
 export interface StudentQueryRow {
@@ -463,17 +489,20 @@ export async function searchStudents(q: StudentQuery): Promise<StudentQueryRow[]
     params.push(q.maMon.trim());
   }
 
-  // Trạng thái: lọc sau khi đã gộp, vì "bình thường" nghĩa là KHÔNG có dòng nào.
-  if (q.trangThai === "BINH_THUONG") {
-    where.push("NOT EXISTS (SELECT 1 FROM trang_thai_thi t WHERE t.ma_sv = sv.ma_sv)");
+  // Khi chọn môn, tính trạng thái có hiệu lực như danh sách phòng.
+  const course = q.maMon?.trim();
+  if (q.trangThai && course) {
+    where.push(`COALESCE((SELECT t.trang_thai FROM trang_thai_thi t WHERE t.ma_sv=sv.ma_sv
+      AND (t.ma_mon IS NULL OR t.ma_mon=?) ORDER BY t.trang_thai='CAM_THI' DESC,t.ma_mon IS NOT NULL DESC LIMIT 1),'BINH_THUONG')=?`);
+    params.push(course, q.trangThai);
+  } else if (q.trangThai === "BINH_THUONG") {
+    where.push("NOT EXISTS (SELECT 1 FROM trang_thai_thi t WHERE t.ma_sv=sv.ma_sv)");
   } else if (q.trangThai) {
-    where.push(
-      `EXISTS (SELECT 1 FROM trang_thai_thi t WHERE t.ma_sv = sv.ma_sv AND t.trang_thai = ?)`,
-    );
+    where.push("EXISTS (SELECT 1 FROM trang_thai_thi t WHERE t.ma_sv=sv.ma_sv AND t.trang_thai=?)");
     params.push(q.trangThai);
   }
-
-  const limit = Math.min(Math.max(q.limit ?? 200, 1), 1000);
+  const limit = Math.min(Math.max(Math.trunc(q.limit ?? 200), 1), 1000);
+  const offset = Number.isSafeInteger(q.offset) && q.offset! > 0 ? q.offset : 0;
 
   const rows = await query<{
     ma_sv: string;
@@ -490,7 +519,7 @@ export async function searchStudents(q: StudentQuery): Promise<StudentQueryRow[]
        FROM sinh_vien sv
       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
       ORDER BY sv.ma_sv
-      LIMIT ${limit}`,
+      LIMIT ${limit} OFFSET ${offset}`,
     params,
     // Truy vấn này chạm trang_thai_thi, nên phải đọc ở master cho khớp với
     // dữ liệu vừa ghi.
@@ -519,8 +548,10 @@ export async function searchStudents(q: StudentQuery): Promise<StudentQueryRow[]
   }
 
   return rows.map((r) => {
-    const list = byStudent.get(r.ma_sv) ?? [];
-    const hard = list.find((s) => s.trangThai === "CAM_THI") ?? list[0] ?? null;
+    const list = (byStudent.get(r.ma_sv) ?? []).filter((s) => !course || !s.maMon || s.maMon === course);
+    const hard = course
+      ? effectiveStatus(list, r.ma_sv, course)
+      : (list.find((s) => s.trangThai === (q.trangThai ?? "CAM_THI")) ?? list[0] ?? null);
     return {
       maSv: r.ma_sv,
       hoTen: r.ho_ten,
@@ -537,9 +568,7 @@ export async function searchStudents(q: StudentQuery): Promise<StudentQueryRow[]
 
 /** Danh sách lớp, để đổ vào ô chọn. */
 export async function fetchClasses(): Promise<string[]> {
-  const rows = await query<{ lop: string }>(
-    `SELECT DISTINCT lop FROM sinh_vien ORDER BY lop`,
-  );
+  const rows = await query<{ lop: string }>(`SELECT DISTINCT lop FROM sinh_vien ORDER BY lop`);
   return rows.map((r) => r.lop);
 }
 

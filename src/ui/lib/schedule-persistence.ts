@@ -1,4 +1,5 @@
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
+import { sessionIssuesSql } from "./schedule-issues";
 import { datasetKey } from "./incident";
 import { fetchDataset } from "./repository";
 import { masterTransaction } from "./db";
@@ -129,7 +130,7 @@ export async function saveDraft(
     }
 
     const [violationRows] = await connection.query<RowDataPacket[]>(
-      "SELECT COUNT(*) AS count FROM v_vi_pham WHERE ma_pa = ?",
+      `SELECT COUNT(*) AS count FROM (${sessionIssuesSql}) issues WHERE ma_pa = ?`,
       [maPa],
     );
     if (Number(violationRows[0]?.count ?? 0) > 0) {
@@ -153,7 +154,7 @@ export async function approveDraft(id: number) {
     const key = datasetKey(await fetchDataset(connection));
     if (draft?.trang_thai !== "CHO_DUYET" || draft.ghi_chu !== `draft:${active?.ma_pa ?? 0}:${key}`)
       throw new ScheduleConflictError("Lịch công bố hoặc dữ liệu đầu vào đã thay đổi. Hãy tạo bản nháp mới.");
-    const [errors] = await connection.query<RowDataPacket[]>("SELECT loai FROM v_vi_pham WHERE ma_pa=? LIMIT 1", [id]);
+    const [errors] = await connection.query<RowDataPacket[]>(`SELECT loai FROM (${sessionIssuesSql}) issues WHERE ma_pa=? LIMIT 1`, [id]);
     const [coverage] = await connection.query<RowDataPacket[]>(`
       SELECT (SELECT COUNT(*) FROM dang_ky_mon) AS expected, COUNT(*) AS actual,
              COUNT(DISTINCT e.ma_sv,e.ma_mon) AS matched

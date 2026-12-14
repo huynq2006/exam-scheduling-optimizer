@@ -20,6 +20,7 @@ export interface User {
 /* ------------------------------------------------------------------ */
 
 export interface StudentExam {
+  needsReview?: boolean;
   maLich: number;
   maMon: string;
   tenMon: string;
@@ -150,7 +151,16 @@ export interface SolveResult {
   params: SolverParams;
 }
 
+export interface ScheduleIssue {
+  maLich: number;
+  maMon: string;
+  maPhong: string;
+  reason: string;
+}
+
 export interface PublishedSchedule {
+  issues: ScheduleIssue[];
+  inputsChanged: boolean;
   maPa: number;
   sessions: SolveSession[];
   registrations: Pick<SolveRegistration, "maLich" | "maSv">[];

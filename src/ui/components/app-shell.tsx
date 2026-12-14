@@ -1,26 +1,24 @@
 "use client";
 
+import { PAGE_TITLES } from "@/lib/page-titles";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   ChevronRight,
   Database,
-  FileUp,
+  Columns3,
   LayoutDashboard,
   LogOut,
   Menu,
-  MonitorCog,
   Play,
   Search,
-  SlidersHorizontal,
   Table2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { statusOf } from "@/lib/labels";
+
 import { useApp } from "@/lib/store";
 import type { Role } from "@/lib/types";
-import { Badge } from "./ui";
 
 interface NavItem {
   href: string;
@@ -30,18 +28,16 @@ interface NavItem {
 }
 
 const GIAOVU_NAV: NavItem[] = [
-  { href: "/overview", label: "Tổng quan", icon: LayoutDashboard, group: "Kỳ thi" },
-  { href: "/exam-data", label: "Dữ liệu kỳ thi", icon: Database, group: "Chuẩn bị kỳ thi" },
-  { href: "/exam-status-import", label: "Nhập trạng thái dự thi", icon: FileUp, group: "Chuẩn bị kỳ thi" },
-  { href: "/students", label: "Tra cứu sinh viên", icon: Search, group: "Chuẩn bị kỳ thi" },
-  { href: "/schedule-settings", label: "Cấu hình xếp lịch", icon: SlidersHorizontal, group: "Xếp và công bố lịch" },
-  { href: "/schedule-run", label: "Xếp lịch thi", icon: Play, group: "Xếp và công bố lịch" },
-  { href: "/published-schedule", label: "Lịch thi công bố", icon: Table2, group: "Xếp và công bố lịch" },
+  { href: "/overview", label: PAGE_TITLES["overview"], icon: LayoutDashboard, group: "" },
+  { href: "/exam-data", label: PAGE_TITLES["exam-data"], icon: Database, group: "Chuẩn bị kỳ thi" },
+  { href: "/students", label: PAGE_TITLES["students"], icon: Search, group: "Chuẩn bị kỳ thi" },
+  { href: "/schedule-run", label: PAGE_TITLES["schedule-run"], icon: Play, group: "Lập và duyệt lịch" },
+  { href: "/review", label: PAGE_TITLES["review"], icon: Columns3, group: "Lập và duyệt lịch" },
+  { href: "/published-schedule", label: PAGE_TITLES["published-schedule"], icon: Table2, group: "Tổ chức thi" },
 ];
 
 const SINHVIEN_NAV: NavItem[] = [
-  { href: "/my-exams", label: "Lịch thi của tôi", icon: Table2, group: "Lịch thi" },
-  { href: "/my-exam-rooms", label: "Phòng thi của tôi", icon: MonitorCog, group: "Lịch thi" },
+  { href: "/my-exams", label: PAGE_TITLES["my-exams"], icon: Table2, group: "Lịch thi" },
 ];
 
 const NAV_BY_ROLE: Record<Role, NavItem[]> = {
@@ -56,21 +52,31 @@ const HOME_BY_ROLE: Record<Role, string> = {
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { user, hydrated, logout, result } = useApp();
-  const pathname = usePathname();
+  const { user, hydrated, logout } = useApp();
+  const route = usePathname();
+  const pathname =
+    route === "/my-exam-rooms"
+      ? "/my-exams"
+      : route === "/checks"
+        ? "/exam-data"
+        : route === "/exam-status-import"
+          ? "/students"
+          : route === "/schedule-settings"
+            ? "/schedule-run"
+            : route;
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const scrollRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     setOpen(false);
-  }, [pathname]);
+  }, [route]);
 
   // Đổi trang thì đưa vùng nội dung về đầu. Cần thiết vì trang cuộn trong
   // <main>, không phải trong cửa sổ, nên trình duyệt không tự làm việc này.
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
-  }, [pathname]);
+  }, [route]);
 
   // Menu điện thoại đang mở thì khoá cuộn nền, tránh trang trôi phía sau.
   useEffect(() => {
@@ -92,9 +98,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Sinh viên không được xem dữ liệu xếp lịch, giáo vụ không cần trang tra cứu cá nhân.
   useEffect(() => {
     if (!hydrated || !role) return;
-    const allowed = NAV_BY_ROLE[role].some(
-      (i) => pathname === i.href || pathname.startsWith(`${i.href}/`),
-    );
+    const allowed = NAV_BY_ROLE[role].some((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
     if (!allowed) router.replace(HOME_BY_ROLE[role]);
   }, [hydrated, role, pathname, router]);
 
@@ -120,9 +124,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const nav = (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-2.5 px-5 py-5">
-        <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent-600 text-[13px] font-bold text-white">LT</span>
+        <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent-600 text-[13px] font-bold text-white">
+          LT
+        </span>
         <div className="leading-tight">
-          <p className="text-[13.5px] font-semibold tracking-tight text-ink-900">Cổng đào tạo</p>
+          <p className="text-[13.5px] font-semibold tracking-tight text-ink-900">Hệ thống xếp lịch thi</p>
           <p className="text-[11px] text-ink-400">{isStudent ? "Cổng sinh viên" : "Phòng Đào tạo"}</p>
         </div>
       </div>
@@ -130,9 +136,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <nav className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3 pb-4">
         {groups.map((group) => (
           <div key={group}>
-            <p className="mb-1.5 px-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-400">
+            {group && <p className="mb-1.5 px-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-500">
               {group}
-            </p>
+            </p>}
             <ul className="space-y-0.5">
               {items
                 .filter((i) => i.group === group)
@@ -147,17 +153,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         href={item.href}
                         aria-current={active ? "page" : undefined}
                         className={cn(
-                          "focus-ring group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
+                          "focus-ring group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
                           active
-                            ? "bg-white text-ink-900 shadow-card ring-1 ring-ink-200"
-                            : "text-ink-600 hover:bg-white/70 hover:text-ink-900",
+                            ? "bg-accent-600 text-white shadow-card"
+                            : "text-ink-700 hover:bg-white/70 hover:text-ink-900",
                         )}
                       >
                         <Icon
-                          className={cn("h-4 w-4", active ? "text-accent-600" : "text-ink-400")}
+                          className={cn("h-4 w-4 shrink-0", active ? "text-white" : "text-ink-400")}
                           strokeWidth={1.9}
                         />
-                        <span className="truncate">{item.label}</span>
+                        <span className="leading-5">{item.label}</span>
                       </Link>
                     </li>
                   );
@@ -191,16 +197,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </div>
   );
 
-  const currentLabel =
-    items.find(
-      (i) => pathname === i.href || (i.href !== "/overview" && pathname.startsWith(`${i.href}/`)),
-    )?.label ?? items[0]?.label ?? "";
+  const currentLabel = route === "/exam-status-import" ? PAGE_TITLES["exam-status-import"] :
+    items.find((i) => pathname === i.href || (i.href !== "/overview" && pathname.startsWith(`${i.href}/`)))
+      ?.label ??
+    items[0]?.label ??
+    "";
 
   return (
     <div className="flex h-screen h-dvh overflow-hidden">
-      <aside className="hidden w-[248px] shrink-0 border-r border-ink-200 bg-ink-100/60 lg:block">
-        {nav}
-      </aside>
+      <title>{currentLabel + " | Hệ thống xếp lịch thi"}</title>
+      {!isStudent && (
+        <aside className="hidden w-[248px] shrink-0 border-r border-ink-200 bg-ink-100/60 lg:block">
+          {nav}
+        </aside>
+      )}
 
       {open ? (
         <div className="fixed inset-0 z-40 lg:hidden">
@@ -210,42 +220,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="z-30 flex h-14 shrink-0 items-center gap-3 border-b border-ink-200 bg-ink-50/85 px-4 backdrop-blur lg:px-8">
-          <button
-            onClick={() => setOpen(true)}
-            className="focus-ring rounded-md p-1.5 text-ink-500 hover:bg-ink-100 lg:hidden"
-            aria-label="Mở menu"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
+        {isStudent ? (
+          <header className="flex justify-between items-center px-5 h-14 bg-white border-b">
+            <span className="text-sm font-semibold text-accent-800">Cổng sinh viên</span>
+            <button className="flex gap-2 items-center text-sm text-ink-700" onClick={handleLogout}>
+              <LogOut size={16} />
+              Đăng xuất
+            </button>
+          </header>
+        ) : (
+          <header className="lg:hidden z-30 flex h-14 shrink-0 items-center gap-3 border-b border-ink-200 bg-ink-50/85 px-4 backdrop-blur lg:px-8">
+            <button
+              onClick={() => setOpen(true)}
+              className="focus-ring rounded-md p-1.5 text-ink-500 hover:bg-ink-100 lg:hidden"
+              aria-label="Mở menu"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
 
-          <div className="flex min-w-0 items-center gap-2 text-[12.5px] text-ink-400">
-            <span className="hidden sm:inline">Cổng đào tạo</span>
-            <ChevronRight className="hidden h-3.5 w-3.5 sm:inline" />
-            <span className="truncate font-medium text-ink-700">{currentLabel}</span>
-          </div>
-
-          <div className="ml-auto flex items-center gap-2">
-            {isStudent ? (
-              user.maSv ? <Badge tone="info">{user.maSv}</Badge> : null
-            ) : result ? (
-              <Badge tone={statusOf(result.stats.status).tone}>
-                {statusOf(result.stats.status).text}
-              </Badge>
-            ) : null}
-          </div>
-        </header>
+            <div className="flex min-w-0 items-center gap-2 text-[12.5px] text-ink-400">
+              <span className="hidden sm:inline">Hệ thống xếp lịch thi</span>
+              <ChevronRight className="hidden h-3.5 w-3.5 sm:inline" />
+              <span className="truncate font-medium text-ink-700">{currentLabel}</span>
+            </div>
+          </header>
+        )}
 
         <main ref={scrollRef} data-scroll-region className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[1180px] px-4 py-6 lg:px-8 lg:py-8">
+          <div className="mx-auto w-full max-w-[1180px] px-4 py-6 lg:px-8 lg:py-6">
             <div className="animate-rise">{children}</div>
           </div>
-
-          <footer className="border-t border-ink-200 px-4 py-4 text-[11.5px] text-ink-400 lg:px-8">
-            {isStudent
-              ? "Lịch thi hiển thị ở đây là phương án đã được Phòng Đào tạo công bố."
-              : "Kết quả tính trực tiếp từ dữ liệu hiện tại."}
-          </footer>
         </main>
       </div>
     </div>

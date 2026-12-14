@@ -87,3 +87,25 @@ html[data-scroll-lock] body {
 .animate-rise {
   animation: rise 0.28s ease-out both;
 }
+
+@layer components {
+  .primary-link { @apply inline-flex items-center justify-center gap-2 rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-700; }
+  .calendar-cell { @apply block w-full rounded-md border-l-[3px] border-accent-500 bg-accent-50 p-2 text-left text-xs leading-5 text-accent-900 hover:bg-accent-100; }
+  .table-base thead th { @apply sticky top-0 z-10 bg-ink-50 text-xs; }
+}
+input[type="checkbox"] { width: 1rem; height: 1rem; accent-color: #3858a5; }
+@media(max-width: 639px) {
+  .surface.p-5 {padding: 1rem;}
+  .surface.p-4 {padding: .75rem;}
+}
+
+@media(max-width: 639px) {
+  .student-results table, .student-results tbody, .student-results tr, .student-results td { display:block; width:100%; }
+  .student-results thead { display:none; }
+  .student-results tr.student-line { display:grid; grid-template-columns: minmax(0,1fr) auto; gap:4px; padding:12px; }
+  .student-results tr.student-line td { padding:2px; border:0; white-space:normal; text-align:left; }
+  .student-line td:nth-child(2) { grid-column:1/-1; grid-row:1; }
+  .student-line td:nth-child(7) { grid-column:1/-1; }
+  .student-line td:nth-child(8) { grid-column:2;grid-row:4; }
+  .student-results tr:not(.student-line) td {white-space:normal; overflow-wrap:anywhere;}
+}
