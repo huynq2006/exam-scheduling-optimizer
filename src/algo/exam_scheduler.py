@@ -72,151 +72,233 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
                                     if K[r["ma_phong"]] > 0 and compatible(s, r, sw_need[s["ma_mon"]], sw_room[r["ma_phong"]])}
                       for s in subjects}
 
-    parent = {c: c for c in C}                       # unit id -> original ma_mon
-    if split_subjects:
-        lop_of = {s.get("ma_sv"): s.get("lop", "") for s in students}
-        units, unit_enrolled = [], {}
-        for c in C:
-            eligible = eligible_rooms[c]
-            cap = min((K[r] for r in eligible), default=0)
-            if max_part_size:
-                cap = min(max_part_size, cap)
-            if c in same_slot or cap <= 0 or n[c] <= cap:              # fits (or can never be placed): keep as is
-                units.append(c)
-                unit_enrolled[c] = enrolled[c]
-                continue
-            ordered = sorted(enrolled[c], key=lambda sv: (lop_of.get(sv, ""), sv))
-            for part, start in enumerate(range(0, n[c], cap), start=1):
-                chunk = ordered[start:start + cap]
-                uid = f"{c}#{part}"
-                units.append(uid)
-                unit_enrolled[uid] = chunk
-                parent[uid] = c
-                duration[uid] = duration[c]
-        C, enrolled = units, unit_enrolled
-        n = {c: len(enrolled[c]) for c in C}
-
-    units_by_subject = defaultdict(list)
-    for c in C:
-        units_by_subject[parent[c]].append(c)
-
-    # student groups = distinct sets of enrolled subjects (weighted by how many students share them)
-    subj_of = defaultdict(set)
-    for c in C:
-        for sv in enrolled[c]:
-            subj_of[sv].add(c)
-    group_count = defaultdict(int)
-    for sv, cs in subj_of.items():
-        group_count[frozenset(cs)] += 1
-    groups = list(group_count)
-
-    model = cp_model.CpModel()
 
     # variables (only for valid pairs / slots long enough for the subject)
+    blocked_set = set(blocked or ())
     ok_slot = {(c, t): slot_len[t] >= duration[c] for c in C for t in T}
-    y = {(c, t): model.NewBoolVar(f"y_{c}_{t}") for c in C for t in T if ok_slot[c, t]}
-    x = {(code, r, t): model.NewBoolVar(f"x_{code}_{r}_{t}")
-         for code in units_by_subject for r in sorted(eligible_rooms[code]) for t in T
-         if ok_slot[units_by_subject[code][0], t] and (r, t) not in (blocked or ())}
-    skip = {c: model.NewBoolVar(f"skip_{c}") for c in C}
+    valid_slots = {c: [t for t in T if ok_slot[c, t]] for c in C}
+
+    # Sức chứa thực tế của môn c tại từng ca t (đã trừ phòng bị blocked ở ca t)
+    slot_cap = {}
+    for c in C:
+        for t in valid_slots[c]:
+            raw_cap = sum(K[r] for r in eligible_rooms[c] if (r, t) not in blocked_set)
+            slot_cap[c, t] = min(max_part_size, raw_cap) if max_part_size else raw_cap
+
+    # Phân loại môn: môn 1 ca (single_slot) vs môn cần rải nhiều ca (multi_slot)
+    multi_slot = set()
+    if split_subjects:
+        for c in C:
+            if c in same_slot or not valid_slots[c]:
+                continue
+            min_cap = min(slot_cap[c, t] for t in valid_slots[c])
+            if n[c] > min_cap:
+                multi_slot.add(c)
+    single_slot = [c for c in C if c not in multi_slot]
+
+    f = {(c, r): r in eligible_rooms[c] for c in C for r in R}
+    model = cp_model.CpModel()
+
+    y = {(c, t): model.NewBoolVar(f"y_{c}_{t}") for c in C for t in valid_slots[c]}
+    x = {(c, r, t): model.NewBoolVar(f"x_{c}_{r}_{t}")
+         for c in C for r in R for t in valid_slots[c] if f[c, r] and (r, t) not in blocked_set}
+    w = {r: model.NewBoolVar(f"w_{r}") for r in R}
+
+    # Biến cho môn 1 ca
+    skip = {c: model.NewBoolVar(f"skip_{c}") for c in single_slot}
+
+    # Biến phân bổ động cho môn nhiều ca
+    u = {(c, t): model.NewIntVar(0, min(n[c], slot_cap[c, t]), f"u_{c}_{t}")
+         for c in multi_slot for t in valid_slots[c]}
+    a = {(sv, c, t): model.NewBoolVar(f"a_{sv}_{c}_{t}")
+         for c in multi_slot for sv in enrolled[c] for t in valid_slots[c] if slot_cap[c, t] > 0}
+    skip_sv = {(sv, c): model.NewBoolVar(f"skip_{sv}_{c}")
+               for c in multi_slot for sv in enrolled[c]}
+
+    def X(c, r, t):
+        return x.get((c, r, t), 0)
 
     def Y(c, t):
         return y.get((c, t), 0)
 
-    for c in C:
-        # C1: scheduled exactly once (or skipped)
+    def A(sv, c, t):
+        return a.get((sv, c, t), 0)
+
+    # C1, C3, C5 cho môn 1 ca
+    for c in single_slot:
         model.Add(sum(Y(c, t) for t in T) + skip[c] == 1)
-    for code, units in units_by_subject.items():
-        for t in T:
-            demand = sum(n[c] * Y(c, t) for c in units)
-            options = [(r, x[code, r, t]) for r in eligible_rooms[code] if (code, r, t) in x]
-            model.Add(sum(K[r] * var for r, var in options) >= demand)
-            model.Add(sum(var for _, var in options) <= demand)
+        for t in valid_slots[c]:
+            model.Add(sum(X(c, r, t) for r in R) >= y[c, t])
+            for r in R:
+                if (c, r, t) in x:
+                    model.Add(x[c, r, t] <= y[c, t])
+            model.Add(sum(K[r] * X(c, r, t) for r in R) >= n[c] * y[c, t])
 
-    for simultaneous in overlap_groups(slots):
+    # C1, C3, C5 động cho môn nhiều ca
+    for c in multi_slot:
+        for sv in enrolled[c]:
+            model.Add(sum(A(sv, c, t) for t in valid_slots[c]) + skip_sv[sv, c] == 1)
+        for t in valid_slots[c]:
+            model.Add(sum(A(sv, c, t) for sv in enrolled[c]) == u[c, t])
+            model.Add(u[c, t] <= min(n[c], slot_cap[c, t]) * y[c, t])
+            model.Add(u[c, t] >= y[c, t])
+            model.Add(sum(X(c, r, t) for r in R) >= y[c, t])
+            for r in R:
+                if (c, r, t) in x:
+                    model.Add(x[c, r, t] <= y[c, t])
+            model.Add(sum(K[r] * X(c, r, t) for r in R) >= u[c, t])
+
+    # C2: Không trùng phòng ở các ca giao nhau
+    overlaps = overlap_groups(slots)
+    for simultaneous in overlaps:
         for r in R:
-            model.Add(sum(x.get((code, r, t), 0) for code in units_by_subject for t in simultaneous) <= 1)
-        for cs in groups:
+            model.Add(sum(X(c, r, t) for c in C for t in simultaneous) <= 1)
+
+    # C4 & C8: Gom nhóm cho SV chỉ thi môn 1 ca; xét từng cá nhân cho SV có thi môn nhiều ca
+    subj_of = defaultdict(set)
+    for c in C:
+        for sv in enrolled[c]:
+            subj_of[sv].add(c)
+
+    pure_single_groups = defaultdict(int)
+    mixed_students = []
+    for sv, cs in subj_of.items():
+        if cs & multi_slot:
+            mixed_students.append((sv, cs))
+        else:
+            pure_single_groups[frozenset(cs)] += 1
+
+    groups = list(pure_single_groups)
+    p = {(gi, d): model.NewIntVar(0, len(C), f"p_{gi}_{d}")
+         for gi in range(len(groups)) for d in days}
+    p_sv = {(sv, d): model.NewIntVar(0, len(C), f"psv_{sv}_{d}")
+            for sv, _ in mixed_students for d in days}
+
+    for gi, cs in enumerate(groups):
+        for simultaneous in overlaps:
             model.Add(sum(Y(c, t) for c in cs for t in simultaneous) <= 1)
+        for d in days:
+            model.Add(p[gi, d] >= sum(Y(c, t) for c in cs for t in T if slot_day[t] == d) - 1)
 
-    excess_terms, rest_terms = [], []
-    for day in days:
-        periods = sorted(
-            (s for s in slots if s["ngay_thi"] == day),
-            key=lambda s: (seconds(s["gio_bat_dau"]), s["ma_khung"]),
-        )
-        close_pairs = [
-            (i, j)
-            for j, b in enumerate(periods)
-            for i, a in enumerate(periods[:j])
-            if 0 <= seconds(b["gio_bat_dau"]) - seconds(a["gio_ket_thuc"]) < 3600
-        ]
-        for cs in groups:
-            occupied = [sum(Y(c, s["ma_khung"]) for c in sorted(cs)) for s in periods]
-            excess = model.NewIntVar(0, len(cs), "excess")
-            model.AddMaxEquality(excess, [0, sum(occupied) - 2])
-            excess_terms.append(group_count[cs] * excess)
-            for i, j in close_pairs:
-                gap = model.NewBoolVar("short_rest")
-                model.Add(gap >= occupied[i] + occupied[j] - 1 - sum(occupied[i + 1 : j]))
-                rest_terms.append(group_count[cs] * gap)
+    for sv, cs in mixed_students:
+        cs_single = cs - multi_slot
+        cs_multi = cs & multi_slot
+        for simultaneous in overlaps:
+            model.Add(
+                sum(Y(c, t) for c in cs_single for t in simultaneous)
+                + sum(A(sv, c, t) for c in cs_multi for t in simultaneous) <= 1
+            )
+        for d in days:
+            model.Add(
+                p_sv[sv, d] >= sum(Y(c, t) for c in cs_single for t in T if slot_day[t] == d)
+                + sum(A(sv, c, t) for c in cs_multi for t in T if slot_day[t] == d) - 1
+            )
 
-    # Both student metrics are bounded by the total number of registrations.
-    bound = (alpha + beta) * sum(n.values()) + gamma * len(x)
-    missing = sum(skip[c] * n[c] for c in C)
-    model.Minimize(
-        max(skip_penalty, bound + 1) * missing
-        + alpha * sum(excess_terms)
-        + beta * sum(rest_terms)
-        + gamma * sum(x.values())
-    )
+    # C7: Mở phòng
+    for (c, r, t), var in x.items():
+        model.Add(var <= w[r])
+
+    # Hàm mục tiêu
+    open_cost = alpha * len(T) * sum(w.values())
+    split_cost = (gamma - alpha) * sum(x.values()) if x else 0
+    pressure = (sum(pure_single_groups[cs] * p[gi, d] for gi, cs in enumerate(groups) for d in days)
+                + sum(p_sv.values()))
+    unscheduled_expr = sum(skip[c] * n[c] for c in single_slot) + sum(skip_sv.values())
+
+    secondary_range = (abs(alpha) * len(T) * len(R) + abs(gamma - alpha) * len(x)
+                       + abs(beta) * sum(n.values()) * max(1, len(days)) * max(1, len(C)))
+    skip_penalty = max(skip_penalty, secondary_range + 1)
+    model.Minimize(open_cost + split_cost + beta * pressure + skip_penalty * unscheduled_expr)
 
     # Give the solver a feasible starting point even on a short interactive run.
+ # Give the solver a feasible starting point even on a short interactive run.
     busy_students = defaultdict(set)
     room_use = {}
-    hint = {}
+    hint_y = {}
+    hint_a = set()
     conflicts = defaultdict(set)
-    for group in overlap_groups(slots):
+    for group in overlaps:
         for t in group:
             conflicts[t].update(group)
     day_counts = defaultdict(int)
+
     for c in sorted(C, key=lambda c: (-n[c], c)):
-        code = parent[c]
-        choices = []
-        for t in T:
-            if not ok_slot[c, t] or any(conflicts[t] & busy_students[sv] for sv in enrolled[c]):
-                continue
-            options = []
-            for r in sorted(eligible_rooms[code]):
-                if (code, r, t) not in x or any((r, k) in room_use for k in conflicts[t] if k != t):
+        if c in single_slot:
+            choices = []
+            for t in valid_slots[c]:
+                if any(conflicts[t] & busy_students[sv] for sv in enrolled[c]):
                     continue
-                owner, used = room_use.get((r, t), (code, 0))
-                if owner == code and used < K[r]:
-                    options.append((used == 0, -(K[r] - used), r))
-            selected, left = [], n[c]
-            for _, negative_free, r in sorted(options):
+                options = [
+                    (-K[r], r) for r in sorted(eligible_rooms[c])
+                    if (c, r, t) in x and not any((r, k) in room_use for k in conflicts[t])
+                ]
+                selected, left = [], n[c]
+                for neg_cap, r in sorted(options):
+                    if left <= 0:
+                        break
+                    selected.append(r)
+                    left += neg_cap
                 if left <= 0:
-                    break
-                count = min(left, -negative_free)
-                selected.append((r, count))
-                left -= count
-            if left == 0:
-                cost = sum(day_counts[sv, slot_day[t]] for sv in enrolled[c]) + len(selected)
-                choices.append((cost, t, selected))
-        if choices:
-            _, t, selected = min(choices)
-            hint[c] = t
-            for r, count in selected:
-                room_use[r, t] = (code, room_use.get((r, t), (code, 0))[1] + count)
+                    cost = sum(day_counts[sv, slot_day[t]] for sv in enrolled[c]) + len(selected)
+                    choices.append((cost, t, selected))
+            if choices:
+                _, t, selected = min(choices)
+                hint_y[c] = t
+                for r in selected:
+                    room_use[r, t] = c
+                for sv in enrolled[c]:
+                    busy_students[sv].add(t)
+                    day_counts[sv, slot_day[t]] += 1
+        else:
+            # Gợi ý phân bổ từng sinh viên của môn nhiều ca vào các ca còn sức chứa
+            avail_cap = {
+                t: sum(K[r] for r in eligible_rooms[c]
+                       if (c, r, t) in x and not any((r, k) in room_use for k in conflicts[t]))
+                for t in valid_slots[c]
+            }
+            used_in_slot = defaultdict(int)
             for sv in enrolled[c]:
-                busy_students[sv].add(t)
-                day_counts[sv, slot_day[t]] += 1
+                best_t, best_cost = None, None
+                for t in valid_slots[c]:
+                    if (conflicts[t] & busy_students[sv]) or used_in_slot[t] >= avail_cap[t]:
+                        continue
+                    cost = (day_counts[sv, slot_day[t]], used_in_slot[t] == 0)
+                    if best_cost is None or cost < best_cost:
+                        best_cost, best_t = cost, t
+                if best_t is not None:
+                    hint_a.add((sv, c, best_t))
+                    used_in_slot[best_t] += 1
+                    busy_students[sv].add(best_t)
+                    day_counts[sv, slot_day[best_t]] += 1
+
+            for t, cnt in used_in_slot.items():
+                if cnt <= 0:
+                    continue
+                hint_y[c, t] = 1
+                options = [
+                    (-K[r], r) for r in sorted(eligible_rooms[c])
+                    if (c, r, t) in x and not any((r, k) in room_use for k in conflicts[t])
+                ]
+                left = cnt
+                for neg_cap, r in sorted(options):
+                    if left <= 0:
+                        break
+                    room_use[r, t] = c
+                    left += neg_cap
+
     for (c, t), var in y.items():
-        model.AddHint(var, int(hint.get(c) == t))
+        val = int(hint_y.get(c) == t) if c in single_slot else int((c, t) in hint_y)
+        model.AddHint(var, val)
     for c, var in skip.items():
-        model.AddHint(var, int(c not in hint))
-    for (code, r, t), var in x.items():
-        model.AddHint(var, int((r, t) in room_use and room_use[r, t][0] == code))
+        model.AddHint(var, int(c not in hint_y))
+    for (sv, c, t), var in a.items():
+        model.AddHint(var, int((sv, c, t) in hint_a))
+    for (c, t), var in u.items():
+        model.AddHint(var, sum(1 for sv in enrolled[c] if (sv, c, t) in hint_a))
+    for (sv, c), var in skip_sv.items():
+        model.AddHint(var, int(not any((sv, c, t) in hint_a for t in valid_slots[c])))
+    for (c, r, t), var in x.items():
+        model.AddHint(var, int(room_use.get((r, t)) == c))
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = time_limit
@@ -237,7 +319,7 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
     stats = {"status": status_name, "solve_time": solver.WallTime(), "capacity_shortages": shortages}
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         for c in C:
-            unscheduled.extend((sv, parent[c]) for sv in enrolled[c])
+            unscheduled.extend((sv, c) for sv in enrolled[c])
         return sessions, registrations, unscheduled, stats
 
     # decode: seat students room by room
@@ -248,21 +330,28 @@ def schedule_cp_sat(students, subjects, rooms, room_software, subject_software, 
 
     ma_lich = 0
     for (c, t), room_list in sorted(chosen.items(), key=lambda kv: (kv[0][1], kv[0][0])):
-        pending = [sv for unit in units_by_subject[c] if solver.Value(Y(unit,t)) for sv in enrolled[unit]]
-        random.Random(seed + ma_lich).shuffle(pending)
-        ordered_rooms = sorted(room_list, key=lambda rr: (-K[rr], rr))
-        for index, r in enumerate(ordered_rooms):
-            remaining_rooms = len(ordered_rooms) - index - 1
-            count = min(K[r], len(pending) - remaining_rooms)
-            group, pending = pending[:count], pending[count:]
+        if c in multi_slot:
+            pending = [sv for sv in enrolled[c] if (sv, c, t) in a and solver.Value(a[sv, c, t])]
+        else:
+            pending = enrolled[c][:]
+        random.shuffle(pending)
+        for r in sorted(room_list, key=lambda rr: -K[rr]):
+            group = pending[:K[r]]
+            pending = pending[K[r]:]
+            if not group:
+                continue
             ma_lich += 1
             sessions.append({"ma_lich": ma_lich, "ma_mon": c, "ma_phong": r, "ma_khung": t})
             for seat, sv in enumerate(group, start=1):
                 score = round(min(10, max(0, random.gauss(6.8, 1.6))), 2) if random_scores else None
                 registrations.append({"ma_sv": sv, "ma_lich": ma_lich, "so_may": seat, "diem": score})
-    for c in C:
+
+    for c in single_slot:
         if solver.Value(skip[c]):
-            unscheduled.extend((sv, parent[c]) for sv in enrolled[c])
+            unscheduled.extend((sv, c) for sv in enrolled[c])
+    for (sv, c), var in skip_sv.items():
+        if solver.Value(var):
+            unscheduled.append((sv, c))
 
     stats.update(timetable_metrics(sessions, registrations, slots))
     stats.update(objective=solver.ObjectiveValue(), best_bound=solver.BestObjectiveBound(),
