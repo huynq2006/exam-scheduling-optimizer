@@ -25,7 +25,7 @@ rectangle "HỆ THỐNG XẾP LỊCH PHÒNG THI VÀ PHÒNG MÁY" {
   package "QUẢN LÝ DỮ LIỆU" {
     usecase "Quản lý học phần,\nnhóm sinh viên,\nyêu cầu phần mềm" as UC1
     usecase "Quản lý phòng,\ncấu hình máy" as UC2
-    usecase "Quản lý giám thị\nvà khung giờ thi" as UC3
+    usecase "Quản lý khung giờ thi" as UC3
     usecase "Nhập dữ liệu\nExcel/CSV" as UC4
   }
 
