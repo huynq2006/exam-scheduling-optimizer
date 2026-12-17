@@ -229,6 +229,7 @@ export async function findStudent(maSv: string): Promise<StudentAccount | null> 
       WHERE ma_sv = ?
       LIMIT 1`,
     [maSv],
+    "master",
   );
   if (!rows.length) return null;
 
