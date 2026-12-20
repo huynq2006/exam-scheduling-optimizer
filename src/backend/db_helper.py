@@ -251,26 +251,27 @@ def fetch_session_roster(ma_lich):
     return fetch_data(query, (ma_lich,))
 
 
-def fetch_available_rooms(ma_mon, ma_khung):
-    """
-    Fetch rooms that can host a subject in a time slot: active, free in that slot,
-    and with ALL the software the subject requires.
-    """
-    query = """
-        SELECT p.ma_phong, p.ten_phong, p.suc_chua, p.cpu, p.ram_gb, p.he_dieu_hanh
-        FROM phong_may p
-        WHERE p.tinh_trang = 'Hoạt động'
+def fetch_available_rooms(ma_mon, ma_khung, ma_pa=None):
+    """Read availability in the specified plan (default: published plan)."""
+    return fetch_data("""
+        SELECT p.ma_phong, p.ten_phong, LEAST(30, p.suc_chua) AS suc_chua,
+               p.loai_phong, p.he_dieu_hanh
+        FROM phong_may p JOIN mon_thi m ON m.ma_mon = %s
+        JOIN khung_gio k ON k.ma_khung = %s
+        WHERE p.tinh_trang = 'Working'
+          AND (p.loai_phong = 'Classroom') = (m.hinh_thuc = 'Paper')
+          AND TIME_TO_SEC(TIMEDIFF(k.gio_ket_thuc, k.gio_bat_dau)) >= 60 * m.thoi_luong_phut
           AND NOT EXISTS (
-                SELECT 1 FROM lich_thi l
-                WHERE l.ma_phong = p.ma_phong AND l.ma_khung = %s)
-          AND NOT EXISTS (
-                SELECT 1 FROM mon_thi_phan_mem r
-                WHERE r.ma_mon = %s
-                  AND r.ma_pm NOT IN (SELECT x.ma_pm FROM phong_may_phan_mem x
-                                      WHERE x.ma_phong = p.ma_phong))
-        ORDER BY p.suc_chua DESC, p.ma_phong
-    """
-    return fetch_data(query, (ma_khung, ma_mon))
+              SELECT 1 FROM lich_thi l JOIN khung_gio b ON b.ma_khung = l.ma_khung
+              WHERE l.ma_pa = COALESCE(%s, (SELECT ma_pa FROM phuong_an WHERE cong_bo = 1))
+                AND l.ma_phong = p.ma_phong AND b.ngay_thi = k.ngay_thi
+                AND k.gio_bat_dau < b.gio_ket_thuc AND b.gio_bat_dau < k.gio_ket_thuc)
+          AND (m.hinh_thuc = 'Paper' OR NOT EXISTS (
+              SELECT 1 FROM mon_thi_phan_mem r WHERE r.ma_mon = m.ma_mon
+                AND NOT EXISTS (SELECT 1 FROM phong_may_phan_mem x
+                                WHERE x.ma_phong = p.ma_phong AND x.ma_pm = r.ma_pm)))
+        ORDER BY suc_chua DESC, p.ma_phong
+    """, (ma_mon, ma_khung, ma_pa))
 
 
 def fetch_room_utilization():
@@ -310,52 +311,61 @@ def fetch_score_statistics():
 
 
 def fetch_student_clashes():
-    """
-    Data-quality audit: students seated in more than one session of the same time slot.
-    Should always return an empty list.
-    """
-    query = """
-        SELECT d.ma_sv, l.ma_khung, COUNT(*) AS so_mon
-        FROM dang_ky_thi d
-        JOIN lich_thi l ON l.ma_lich = d.ma_lich
-        GROUP BY d.ma_sv, l.ma_khung
-        HAVING COUNT(*) > 1
-    """
-    return fetch_data(query)
+    """Audit overlapping registrations within each plan."""
+    return fetch_data("""
+        SELECT o.ma_pa, a.ma_sv, o.ma_lich, o.ma_lich_khac
+        FROM v_ca_chong_gio o
+        JOIN dang_ky_thi a ON a.ma_lich = o.ma_lich
+        JOIN dang_ky_thi b ON b.ma_lich = o.ma_lich_khac AND b.ma_sv = a.ma_sv
+    """)
 
 
 # ======================================================================
 # WRITE functions (MASTER)
 # ======================================================================
-def create_exam_session(ma_mon, ma_phong, ma_khung):
-    """
-    Create a new exam session (lich_thi). Validates inside one transaction that:
-      - the room is active
-      - the room has every software the subject requires
-      - the room is not already booked in that slot (also guarded by UNIQUE uq_phong_khung)
-    Returns the new ma_lich.
-    """
+def create_exam_session(ma_mon, ma_phong, ma_khung, ma_pa=None):
+    """Add a session to a draft. Without an explicit plan, require a single draft."""
     def work(cursor):
-        cursor.execute("SELECT tinh_trang FROM phong_may WHERE ma_phong = %s", (ma_phong,))
-        room = cursor.fetchone()
-        if not room:
-            raise BusinessRuleError(f"Room {ma_phong} does not exist")
-        if room["tinh_trang"] != "Hoạt động":
-            raise BusinessRuleError(f"Room {ma_phong} is under maintenance")
+        cursor.execute("SELECT ma_pa FROM phuong_an WHERE trang_thai = 'NHAP' "
+                       "AND (%s IS NULL OR ma_pa = %s) FOR UPDATE", (ma_pa, ma_pa))
+        drafts = cursor.fetchall()
+        if len(drafts) != 1:
+            raise BusinessRuleError("Chọn một phương án nháp để thêm ca thi.")
+        plan = drafts[0]["ma_pa"]
+        cursor.execute("""
+            SELECT p.tinh_trang, p.loai_phong, m.hinh_thuc, m.thoi_luong_phut,
+                   TIME_TO_SEC(TIMEDIFF(k.gio_ket_thuc, k.gio_bat_dau)) AS seconds
+            FROM phong_may p JOIN mon_thi m ON m.ma_mon = %s
+            JOIN khung_gio k ON k.ma_khung = %s WHERE p.ma_phong = %s FOR UPDATE
+        """, (ma_mon, ma_khung, ma_phong))
+        row = cursor.fetchone()
+        if not row or row["tinh_trang"] != "Working":
+            raise BusinessRuleError("Môn, phòng hoặc khung giờ không dùng được.")
+        paper = row["hinh_thuc"] == "Paper"
+        if paper != (row["loai_phong"] == "Classroom") or row["seconds"] < 60 * row["thoi_luong_phut"]:
+            raise BusinessRuleError("Sai loại phòng hoặc ca thi quá ngắn.")
+        if not paper:
+            cursor.execute("""
+                SELECT 1 FROM mon_thi_phan_mem r
+                 WHERE r.ma_mon = %s AND NOT EXISTS (
+                     SELECT 1 FROM phong_may_phan_mem x WHERE x.ma_phong = %s AND x.ma_pm = r.ma_pm)
+                 LIMIT 1
+            """, (ma_mon, ma_phong))
+            if cursor.fetchone():
+                raise BusinessRuleError(f"Room {ma_phong} lacks software required by {ma_mon}")
 
         cursor.execute("""
-            SELECT COUNT(*) AS missing
-            FROM mon_thi_phan_mem r
-            WHERE r.ma_mon = %s
-              AND r.ma_pm NOT IN (SELECT ma_pm FROM phong_may_phan_mem WHERE ma_phong = %s)
-        """, (ma_mon, ma_phong))
-        if cursor.fetchone()["missing"] > 0:
-            raise BusinessRuleError(f"Room {ma_phong} lacks software required by {ma_mon}")
-
+            SELECT 1 FROM lich_thi l JOIN khung_gio a ON a.ma_khung = l.ma_khung
+            JOIN khung_gio b ON b.ma_khung = %s AND a.ngay_thi = b.ngay_thi
+            WHERE l.ma_pa = %s AND l.ma_phong = %s
+              AND a.gio_bat_dau < b.gio_ket_thuc AND b.gio_bat_dau < a.gio_ket_thuc LIMIT 1
+        """, (ma_khung, plan, ma_phong))
+        if cursor.fetchone():
+            raise BusinessRuleError(f"Room {ma_phong} is already booked in this time slot")
         try:
             cursor.execute(
-                "INSERT INTO lich_thi (ma_mon, ma_phong, ma_khung) VALUES (%s, %s, %s)",
-                (ma_mon, ma_phong, ma_khung))
+                "INSERT INTO lich_thi (ma_pa, ma_mon, ma_phong, ma_khung) VALUES (%s, %s, %s, %s)",
+                (plan, ma_mon, ma_phong, ma_khung))
         except pymysql.err.IntegrityError as e:
             if e.args[0] == 1062:
                 raise BusinessRuleError(f"Room {ma_phong} is already booked in this time slot")
@@ -377,12 +387,12 @@ def register_student_exam(ma_sv, ma_lich):
     The session row is locked (FOR UPDATE) so two concurrent registrations cannot take the same seat.
     """
     def work(cursor):
-        cursor.execute("SELECT 1 FROM sinh_vien WHERE ma_sv = %s", (ma_sv,))
+        cursor.execute("SELECT 1 FROM sinh_vien WHERE ma_sv = %s FOR UPDATE", (ma_sv,))
         if not cursor.fetchone():
             raise BusinessRuleError(f"Student {ma_sv} does not exist")
 
         cursor.execute("""
-            SELECT l.ma_khung, p.suc_chua
+            SELECT l.ma_pa, l.ma_khung, LEAST(30, p.suc_chua) AS suc_chua
             FROM lich_thi l
             JOIN phong_may p ON p.ma_phong = l.ma_phong
             WHERE l.ma_lich = %s
@@ -396,14 +406,19 @@ def register_student_exam(ma_sv, ma_lich):
             SELECT 1
             FROM dang_ky_thi d
             JOIN lich_thi l ON l.ma_lich = d.ma_lich
-            WHERE d.ma_sv = %s AND l.ma_khung = %s
+            JOIN khung_gio a ON a.ma_khung = l.ma_khung
+            JOIN khung_gio b ON b.ma_khung = %s AND b.ngay_thi = a.ngay_thi
+            WHERE d.ma_sv = %s AND l.ma_pa = %s
+              AND a.gio_bat_dau < b.gio_ket_thuc AND b.gio_bat_dau < a.gio_ket_thuc
             LIMIT 1
-        """, (ma_sv, session["ma_khung"]))
+        """, (session["ma_khung"], ma_sv, session["ma_pa"]))
         if cursor.fetchone():
             raise BusinessRuleError(f"Student {ma_sv} already has an exam in this time slot")
 
         cursor.execute("SELECT so_may FROM dang_ky_thi WHERE ma_lich = %s", (ma_lich,))
         used = {row["so_may"] for row in cursor.fetchall()}
+        if len(used) >= session["suc_chua"]:
+            raise BusinessRuleError(f"Exam session {ma_lich} is full")
         seat = next((n for n in range(1, session["suc_chua"] + 1) if n not in used), None)
         if seat is None:
             raise BusinessRuleError(f"Exam session {ma_lich} is full")
