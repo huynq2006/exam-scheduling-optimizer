@@ -4,6 +4,7 @@ import { PAGE_TITLES } from "@/lib/page-titles";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { checkExams } from "@/lib/check-exams";
+import { sameSlotForSubjects } from "@/lib/solver-params";
 import { useApp } from "@/lib/store";
 import { Drawer } from "@/components/status-ui";
 import { inputClass } from "@/components/ui";
@@ -83,7 +84,7 @@ export default function InputsPage() {
     error,
     reload,
   } = data;
-  const report = checkExams(data, params.sameSlot);
+  const report = checkExams(data, sameSlotForSubjects(data.subjects, params.sameSlot));
   const { blocked, issues, errors, warnings } = report;
   const first = errors[0] ?? warnings[0];
   const [attention, setAttention] = useState(false);

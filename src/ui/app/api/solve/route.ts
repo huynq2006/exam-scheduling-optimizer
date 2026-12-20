@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { fetchDataset } from "@/lib/repository";
 import { datasetKey, overlaps, publishedSeats, repair } from "@/lib/incident";
 import { saveDraft, ScheduleConflictError } from "@/lib/schedule-persistence";
+import { explainUnscheduledConflicts } from "@/lib/solve-diagnostics";
 import type { SolverParams } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -207,11 +208,29 @@ export async function POST(request: Request) {
       }
 
       if (solved.unscheduled?.length) {
+        const conflictDetails = explainUnscheduledConflicts(
+          dataset,
+          solved.unscheduled,
+          solved.sessions ?? [],
+          solved.registrations ?? [],
+        );
+        const remainingMessage = `Còn ${solved.unscheduled.length} lượt đăng ký chưa xếp.`;
+        const capacityDetails = Object.entries(solved.stats.capacity_shortages ?? {})
+          .map(([code, count]) => `${code} thiếu ít nhất ${count} chỗ trong cùng một khung.`);
         return NextResponse.json(
           {
-            error: solved.stats.status === "UNKNOWN" ? "Hết thời gian tính trước khi tìm được lịch. Có thể thử tăng thời gian."
-              : [`Còn ${solved.unscheduled.length} lượt đăng ký chưa xếp.`, ...Object.entries(solved.stats.capacity_shortages ?? {})
-                 .map(([code,n]) => `${code} thiếu ít nhất ${n} chỗ trong cùng một khung.`)].join(" "),
+            error: solved.stats.status === "UNKNOWN"
+              ? "Hết thời gian tính trước khi tìm được lịch. Có thể thử tăng thời gian."
+              : [
+                  remainingMessage,
+                  ...conflictDetails.slice(0, 3),
+                  ...capacityDetails,
+                  conflictDetails.length > 3
+                    ? `Còn ${conflictDetails.length - 3} lượt chưa xếp có xung đột giờ tương tự.`
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" "),
             unscheduled: solved.unscheduled,
             stats: solved.stats,
           },

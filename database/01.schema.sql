@@ -144,6 +144,7 @@ CREATE TABLE dang_ky_thi (
     CONSTRAINT chk_dk_diem CHECK (diem IS NULL OR diem BETWEEN 0 AND 10)
 ) ENGINE=InnoDB;
 
+SELECT @@hostname, @@server_id, @@read_only;
 SELECT * FROM sinh_vien;
 SELECT * FROM dang_ky_thi;
 SELECT * FROM khung_gio;
