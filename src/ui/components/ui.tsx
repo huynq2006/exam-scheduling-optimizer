@@ -87,7 +87,7 @@ export function CardHeader({
         <h2 className="text-[15px] font-semibold tracking-tight text-ink-900">{title}</h2>
         {desc ? <p className="mt-1 text-[13px] leading-relaxed text-ink-500">{desc}</p> : null}
       </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
+      {action ? <div className="max-w-full sm:shrink-0">{action}</div> : null}
     </div>
   );
 }
@@ -161,7 +161,7 @@ export function Stat({
   return (
     <div className="surface p-4">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[12.5px] font-medium text-ink-500">{label}</p>
+        <p className="text-[13px] font-medium text-ink-600">{label}</p>
         {icon ? (
           <span className={cn("grid h-7 w-7 place-items-center rounded-lg", iconClass[tone])}>
             {icon}
@@ -171,7 +171,7 @@ export function Stat({
       <p className="mt-2 text-[22px] font-semibold leading-none tracking-tight text-ink-900">
         {value}
       </p>
-      {hint ? <p className="mt-2 text-[12px] text-ink-400">{hint}</p> : null}
+      {hint ? <p className="mt-2 text-[12px] text-ink-500">{hint}</p> : null}
     </div>
   );
 }
@@ -204,7 +204,7 @@ export function PageHeader({
         </h1>
         {desc ? <p className="mt-1.5 max-w-2xl text-[13.5px] leading-relaxed text-ink-500">{desc}</p> : null}
       </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
+      {action ? <div className="max-w-full sm:shrink-0">{action}</div> : null}
     </header>
   );
 }
@@ -314,7 +314,7 @@ export function Tabs<T extends string>({
   return (
     <div
       className={cn(
-        "flex gap-1 overflow-x-auto rounded-lg bg-ink-100 p-1",
+        "flex flex-wrap gap-1 rounded-lg bg-ink-100 p-1 sm:flex-nowrap sm:overflow-x-auto",
         className,
       )}
       role="tablist"

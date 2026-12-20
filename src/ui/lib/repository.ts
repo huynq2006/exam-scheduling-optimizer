@@ -1,3 +1,4 @@
+import { sessionIssuesSql } from "./schedule-issues";
 import { query, type ReadSource } from "./db";
 import { effectiveStatus, fetchStudentStatuses } from "./status";
 import type {
@@ -249,6 +250,7 @@ export async function findStudent(maSv: string): Promise<StudentAccount | null> 
 /* ==================================================================== */
 
 interface StudentExamRow {
+  needs_review: number;
   ma_lich: number;
   ma_mon: string;
   ten_mon: string;
@@ -283,12 +285,15 @@ export async function fetchStudentExams(maSv: string): Promise<StudentExam[]> {
             k.ngay_thi, k.ca_thi, k.gio_bat_dau, k.gio_ket_thuc,
             p.ma_phong, p.ten_phong, p.toa_nha, p.tang, p.suc_chua, p.he_dieu_hanh,
             GROUP_CONCAT(DISTINCT pm.ten_pm ORDER BY pm.ten_pm SEPARATOR '||') AS phan_mem,
-            d.so_may, d.diem
+            d.so_may, d.diem,
+            MAX(i.ma_lich IS NOT NULL OR e.ma_sv IS NULL) AS needs_review
        FROM v_lich_thi_cong_bo v
        JOIN dang_ky_thi d ON d.ma_lich = v.ma_lich AND d.ma_sv = ?
        JOIN mon_thi m     ON m.ma_mon   = v.ma_mon
        JOIN khung_gio k   ON k.ma_khung = v.ma_khung
        JOIN phong_may p   ON p.ma_phong = v.ma_phong
+       LEFT JOIN (${sessionIssuesSql}) i ON i.ma_pa=v.ma_pa AND i.ma_lich=v.ma_lich
+       LEFT JOIN dang_ky_mon e ON e.ma_sv=d.ma_sv AND e.ma_mon=v.ma_mon
        LEFT JOIN phong_may_phan_mem x ON x.ma_phong = p.ma_phong
        LEFT JOIN phan_mem pm          ON pm.ma_pm   = x.ma_pm
       GROUP BY v.ma_lich, v.ma_mon, m.ten_mon, m.so_tin_chi, m.thoi_luong_phut, m.hinh_thuc,
@@ -304,6 +309,7 @@ export async function fetchStudentExams(maSv: string): Promise<StudentExam[]> {
 
   return rows.map((r) => ({
     ...getStudentExamStatus(r.ma_mon),
+    needsReview: Boolean(Number(r.needs_review)),
     maLich: Number(r.ma_lich),
     maMon: r.ma_mon,
     tenMon: r.ten_mon,

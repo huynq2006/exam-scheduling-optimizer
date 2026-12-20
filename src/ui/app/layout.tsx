@@ -4,9 +4,8 @@ import { AppProvider } from "@/lib/store";
 import { DatasetProvider } from "@/lib/dataset";
 
 export const metadata: Metadata = {
-  title: "Xếp lịch thi · Phòng Đào tạo",
   description:
-    "Hệ thống xếp lịch thi và phân phòng cho Phòng Đào tạo: kiểm tra dữ liệu, xếp lịch thi, xem và dùng lịch đã xếp.",
+    "Lập, phê duyệt, công bố và tra cứu lịch thi học phần.",
 };
 
 export const viewport: Viewport = {

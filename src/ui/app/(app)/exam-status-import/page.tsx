@@ -1,4 +1,5 @@
 "use client";
+import { PAGE_TITLES } from "@/lib/page-titles";
 
 import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -16,15 +17,7 @@ import { cn, formatDateTime } from "@/lib/utils";
 import { rowToneClass } from "@/lib/labels";
 import type { ImportPreview } from "@/lib/types";
 import { StatusPill } from "@/components/status-ui";
-import {
-  Badge,
-  Button,
-  Card,
-  CardHeader,
-  EmptyState,
-  PageHeader,
-  Table,
-} from "@/components/ui";
+import { Badge, Button, Card, CardHeader, EmptyState, PageHeader, Table } from "@/components/ui";
 
 interface CommitResult {
   maDot: number;
@@ -44,11 +37,7 @@ interface HistoryRow {
   tao_luc: string;
 }
 
-const TEMPLATE = `ma_sv,ma_mon,trang_thai,ly_do
-SV20210001,,CAM_THI,Kỷ luật thi hộ
-SV20210002,,CHUA_NOP_HOC_PHI,Nợ học phí HK1
-SV20210003,INT101,CAM_THI,Đánh trượt môn
-`;
+const TEMPLATE = "ma_sv,ma_mon,trang_thai,ly_do\r\n";
 
 export default function ImportPage() {
   const { user } = useApp();
@@ -62,13 +51,16 @@ export default function ImportPage() {
   const [dragging, setDragging] = useState(false);
   const [history, setHistory] = useState<HistoryRow[] | null>(null);
 
+  const [historyError, setHistoryError] = useState(false);
   const loadHistory = useCallback(async () => {
     try {
       const res = await fetch("/api/exam-status/import", { cache: "no-store" });
       const body = await res.json();
-      if (res.ok) setHistory(body.history ?? []);
+      if (!res.ok) throw new Error();
+      setHistoryError(false);
+      setHistory(body.history ?? []);
     } catch {
-      /* lịch sử chỉ là phụ, không chặn luồng chính */
+      setHistoryError(true);
     }
   }, []);
 
@@ -106,7 +98,8 @@ export default function ImportPage() {
   );
 
   function onPick(f: File | null) {
-    if (!f) return;
+    if (!f || busy) return;
+    if (inputRef.current) inputRef.current.value = "";
     setFile(f);
     setResult(null);
     setPreview(null);
@@ -117,9 +110,7 @@ export default function ImportPage() {
     if (!preview) return null;
     return {
       hopLe: preview.rows.filter((r) => r.hopLe).length,
-      loi:
-        preview.rows.filter((r) => !r.hopLe).length +
-        (preview.rows.length ? 0 : preview.errors.length),
+      loi: preview.rows.filter((r) => !r.hopLe).length + (preview.rows.length ? 0 : preview.errors.length),
     };
   }, [preview]);
 
@@ -135,22 +126,25 @@ export default function ImportPage() {
 
   return (
     <>
+      <Link className="inline-block mb-3 text-sm text-accent-700" href="/students">
+        ← Danh sách sinh viên
+      </Link>
       <PageHeader
         eyebrow="Chuẩn bị kỳ thi"
-        title="Nhập trạng thái dự thi"
-        desc="Dùng file CSV để đánh dấu sinh viên cấm thi hoặc chưa nộp học phí. Hệ thống đối chiếu với danh sách sinh viên đã có."
+        title={PAGE_TITLES["exam-status-import"]}
+        desc="Chỉ đưa vào tệp những sinh viên bị cấm thi hoặc chưa nộp học phí. Bạn sẽ được xem trước khi lưu."
         action={
           <Button variant="secondary" onClick={downloadTemplate}>
             <Download className="h-4 w-4" />
-            Tải file mẫu
+            Tải mẫu CSV
           </Button>
         }
       />
 
       <Card className="mt-4">
         <CardHeader
-          title="Chọn file CSV"
-          desc="Cần mã sinh viên (ma_sv) và trạng thái (trang_thai). Để trống ma_mon nếu áp dụng cho tất cả học phần."
+          title="Cấu trúc tệp CSV"
+          desc="Điền ma_sv và trang_thai (CAM_THI hoặc CHUA_NOP_HOC_PHI). Để trống ma_mon nếu áp dụng cho tất cả học phần. Cột ly_do có thể để trống."
         />
 
         <div
@@ -165,15 +159,13 @@ export default function ImportPage() {
             onPick(e.dataTransfer.files?.[0] ?? null);
           }}
           className={cn(
-            "mt-4 rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors",
+            "mt-4 rounded-xl border-2 border-dashed px-6 py-5 text-center transition-colors",
             dragging ? "border-accent-400 bg-accent-50/50" : "border-ink-200 bg-ink-50/40",
           )}
         >
           <FileSpreadsheet className="mx-auto h-8 w-8 text-ink-300" />
-          <p className="mt-2 text-[13.5px] font-medium text-ink-700">
-            Kéo file CSV vào đây, hoặc chọn file
-          </p>
-          <p className="mt-1 text-[12px] text-ink-400">Nhận file .csv, kể cả file xuất từ Excel.</p>
+          <p className="mt-2 text-[13.5px] font-medium text-ink-700">Kéo tệp CSV vào đây</p>
+
           <input
             ref={inputRef}
             type="file"
@@ -189,7 +181,7 @@ export default function ImportPage() {
             disabled={busy !== null}
           >
             <Upload className="h-3.5 w-3.5" />
-            {busy === "preview" ? "Đang đọc file…" : "Chọn file CSV"}
+            {busy === "preview" ? "Đang đọc file…" : "Chọn tệp CSV"}
           </Button>
           {file ? (
             <p className="mt-2 text-[12px] text-ink-500">
@@ -211,9 +203,7 @@ export default function ImportPage() {
           <div className="flex items-start gap-2.5">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
             <div>
-              <p className="text-[13.5px] font-semibold text-ink-900">
-                Đã nạp xong đợt #{result.maDot}
-              </p>
+              <p className="text-[13.5px] font-semibold text-ink-900">Đã lưu xong đợt #{result.maDot}</p>
               <p className="mt-0.5 text-[12.5px] text-ink-600">
                 {result.soThanhCong}/{result.tongDong} dòng được ghi vào cơ sở dữ liệu
                 {result.soLoi ? `, ${result.soLoi} dòng bị bỏ qua.` : "."}
@@ -232,9 +222,7 @@ export default function ImportPage() {
                     {e.maSv ? ` (${e.maSv})` : ""}: {e.lyDo}
                   </li>
                 ))}
-                {result.errors.length > 10 ? (
-                  <li>… và {result.errors.length - 10} dòng khác</li>
-                ) : null}
+                {result.errors.length > 10 ? <li>… và {result.errors.length - 10} dòng khác</li> : null}
               </ul>
             </div>
           ) : null}
@@ -246,7 +234,7 @@ export default function ImportPage() {
         <Card className="mt-4" padded={false}>
           <div className="p-5 pb-3">
             <CardHeader
-              title={`Xem trước: ${preview.tenFile}`}
+              title={`Xem trước dữ liệu · ${preview.tenFile}`}
               desc="Chỉ các dòng hợp lệ được lưu khi bạn xác nhận."
               action={
                 <div className="flex items-center gap-2">
@@ -262,17 +250,13 @@ export default function ImportPage() {
               {preview.khongTonTai ? (
                 <>
                   <span>·</span>
-                  <span className="font-medium text-rose-600">
-                    {preview.khongTonTai} mã không tồn tại
-                  </span>
+                  <span className="font-medium text-rose-600">{preview.khongTonTai} mã không tồn tại</span>
                 </>
               ) : null}
               {preview.trungLap ? (
                 <>
                   <span>·</span>
-                  <span className="font-medium text-amber-600">
-                    {preview.trungLap} dòng trùng trong file
-                  </span>
+                  <span className="font-medium text-amber-600">{preview.trungLap} dòng trùng trong file</span>
                 </>
               ) : null}
             </div>
@@ -293,21 +277,19 @@ export default function ImportPage() {
               <tr>
                 <th className="w-16 text-center">Dòng</th>
                 <th>Mã SV</th>
-                <th>Họ tên</th>
+                <th>Họ và tên</th>
                 <th>Lớp</th>
                 <th>Học phần</th>
-                <th>Trạng thái</th>
+                <th>Trạng thái dự thi</th>
                 <th>Ghi chú</th>
                 <th className="text-center">Kết quả</th>
               </tr>
             </thead>
             <tbody>
               {preview.rows.map((r) => (
-                <tr key={`${r.dong}-${r.maSv}`} className={rowToneClass(r.hopLe ? r.trangThai : null)}>
+                <tr key={`${r.dong}-${r.maSv}`} className={r.hopLe ? "" : "bg-rose-50"}>
                   <td className="text-center tabular-nums text-[12px] text-ink-400">{r.dong}</td>
-                  <td className="whitespace-nowrap font-mono text-[12px] text-ink-600">
-                    {r.maSv || "—"}
-                  </td>
+                  <td className="whitespace-nowrap font-mono text-[12px] text-ink-600">{r.maSv || "—"}</td>
                   <td className="whitespace-nowrap text-[12.5px]">
                     {r.hoTen ?? <span className="text-ink-300">—</span>}
                   </td>
@@ -330,10 +312,10 @@ export default function ImportPage() {
                   </td>
                   <td className="text-center">
                     {r.hopLe ? (
-                      <CheckCircle2 className="mx-auto h-4 w-4 text-emerald-500" />
+                      <span className="text-emerald-700">Hợp lệ</span>
                     ) : (
-                      <span title={r.loi}>
-                        <XCircle className="mx-auto h-4 w-4 text-rose-500" />
+                      <span className="text-rose-800 text-xs whitespace-normal">
+                        {r.loi || "Dữ liệu chưa đúng"}
                       </span>
                     )}
                   </td>
@@ -345,7 +327,7 @@ export default function ImportPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-200 p-4">
             <p className="flex items-start gap-1.5 text-[11.5px] leading-relaxed text-ink-500">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
-              {counts?.hopLe ?? 0} dòng hợp lệ sẽ được nạp. Dòng lỗi được bỏ qua.
+              {counts?.hopLe ?? 0} dòng sẽ được lưu. Các dòng có lỗi sẽ được bỏ qua.
             </p>
             <div className="flex gap-2">
               <Button
@@ -366,7 +348,7 @@ export default function ImportPage() {
                 disabled={busy !== null || !counts?.hopLe}
                 onClick={() => file && send(file, "commit")}
               >
-                {busy === "commit" ? "Đang nạp…" : `Nạp ${counts?.hopLe ?? 0} dòng`}
+                {busy === "commit" ? "Đang lưu…" : `Lưu ${counts?.hopLe ?? 0} dòng hợp lệ`}
               </Button>
             </div>
           </div>
@@ -376,33 +358,28 @@ export default function ImportPage() {
       {/* ---------------- Lịch sử ---------------- */}
       <Card className="mt-4" padded={false}>
         <div className="flex flex-wrap items-end justify-between gap-3 p-5 pb-3">
-          <CardHeader
-            title="Lịch sử nạp danh sách"
-            desc="Các lần nạp trước, để đối chiếu khi cần."
-          />
+          <CardHeader title="Lịch sử nhập trạng thái dự thi" />
           <Button variant="secondary" size="sm" onClick={loadHistory}>
             <History className="h-3.5 w-3.5" />
             {history ? "Tải lại" : "Xem lịch sử"}
           </Button>
         </div>
 
-        {history === null ? (
-          <EmptyState
-            title="Chưa tải lịch sử"
-            desc="Bấm “Xem lịch sử” để xem các lần nạp trước."
-            icon={<History className="h-6 w-6" />}
-          />
-        ) : history.length ? (
+        {historyError ? (
+          <p role="alert" className="p-4 text-rose-700">
+            Chưa đọc được lịch sử. Hãy thử lại.
+          </p>
+        ) : history === null ? null : history.length ? (
           <Table>
             <thead>
               <tr>
-                <th className="w-16 text-center">Đợt</th>
-                <th>File</th>
-                <th className="text-center">Tổng dòng</th>
+                <th className="w-16 text-center">Đợt nhập</th>
+                <th>Tên tệp</th>
+                <th className="text-center">Tổng số dòng</th>
                 <th className="text-center">Thành công</th>
                 <th className="text-center">Lỗi</th>
-                <th>Người nạp</th>
-                <th>Thời điểm</th>
+                <th>Người nhập</th>
+                <th>Thời điểm nhập</th>
               </tr>
             </thead>
             <tbody>
@@ -422,22 +399,15 @@ export default function ImportPage() {
                     </span>
                   </td>
                   <td className="text-[12.5px] text-ink-600">{h.nguoi_import ?? "—"}</td>
-                  <td className="whitespace-nowrap text-[12px] text-ink-500">
-                    {formatDateTime(h.tao_luc)}
-                  </td>
+                  <td className="whitespace-nowrap text-[12px] text-ink-500">{formatDateTime(h.tao_luc)}</td>
                 </tr>
               ))}
             </tbody>
           </Table>
         ) : (
-          <EmptyState title="Chưa có lần nạp nào" desc="Đợt nạp đầu tiên sẽ hiện ở đây." />
+          <EmptyState title="Chưa nhập tệp nào" desc="" />
         )}
       </Card>
-
-      <p className="mt-4 text-[13px] text-ink-600">
-        Xem hoặc sửa trạng thái tại{" "}
-        <Link href="/students" className="font-medium text-accent-700 underline">Tra cứu sinh viên</Link>.
-      </p>
     </>
   );
 }

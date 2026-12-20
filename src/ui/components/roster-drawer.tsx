@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Search, UserCheck, Users } from "lucide-react";
+import { StatusForm } from "./status-form";
+import { Search, Users } from "lucide-react";
 import { useRoster, useStatusMutations } from "@/lib/exam-status";
 import { effectiveStatus } from "@/lib/status-shared";
 import { examStatusOf, rowToneClass } from "@/lib/labels";
 import { cn } from "@/lib/utils";
-import type { ExamStatus, RosterEntry, SolveRegistration, Student, StudentExamStatus } from "@/lib/types";
-import { Badge, Button, EmptyState, Field, Table, inputClass, selectClass } from "./ui";
+import type { RosterEntry, SolveRegistration, Student, StudentExamStatus } from "@/lib/types";
+import { Badge, Button, EmptyState, Table, inputClass } from "./ui";
 import { Drawer, StatusPill } from "./status-ui";
 
 type Filter = "all" | "CAM_THI" | "CHUA_NOP_HOC_PHI" | "BINH_THUONG";
@@ -46,6 +47,7 @@ export function RosterDrawer({
   seats,
   students,
   statuses,
+  incident,
   onStatusChanged,
   onClose,
 }: {
@@ -53,19 +55,26 @@ export function RosterDrawer({
   seats?: SolveRegistration[];
   students?: Map<string, Student>;
   statuses?: StudentExamStatus[];
+  incident?: React.ReactNode;
   onStatusChanged?: () => void;
   onClose: () => void;
 }) {
   const maLich = target?.maLich ?? null;
   const useLocal = Boolean(seats);
   const { data, loading, error, reload } = useRoster(useLocal ? null : maLich);
-  const { busy, error: mutateError, setStatus, clearStatus } = useStatusMutations(() => {
+  const {
+    busy,
+    error: mutateError, setError: resetMutationError,
+    setStatus,
+    clearStatus,
+  } = useStatusMutations(() => {
     if (!useLocal) reload();
     onStatusChanged?.();
   });
 
   const [filter, setFilter] = useState<Filter>("all");
   const [keyword, setKeyword] = useState("");
+  const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<RosterEntry | null>(null);
 
   useEffect(() => {
@@ -122,22 +131,6 @@ export function RosterDrawer({
 
   if (!target) return null;
 
-  async function applyStatus(
-    entry: RosterEntry,
-    trangThai: ExamStatus | null,
-    lyDo: string | null,
-  ) {
-    const ok = trangThai
-      ? await setStatus({
-          maSv: entry.maSv,
-          maMon: null,
-          trangThai,
-          lyDo,
-        })
-      : await clearStatus(entry.maSv, null);
-    if (ok) setEditing(null);
-  }
-
   return (
     <Drawer
       open
@@ -145,7 +138,7 @@ export function RosterDrawer({
       width="max-w-3xl"
       title={
         <span className="flex flex-wrap items-center gap-2">
-          {target.tenMon}
+          Danh sách dự thi · {target.tenMon}
           <span className="font-mono text-[12px] font-normal text-ink-400">{target.maMon}</span>
         </span>
       }
@@ -173,6 +166,7 @@ export function RosterDrawer({
         </div>
       }
     >
+      {incident}
       <div className="border-b border-ink-100 px-5 py-3">
         <div className="flex flex-wrap items-center gap-1">
           {FILTERS.map((f) => (
@@ -187,12 +181,7 @@ export function RosterDrawer({
               )}
             >
               {f.label}
-              <span
-                className={cn(
-                  "ml-1.5 tabular-nums",
-                  filter === f.id ? "text-white/70" : "text-ink-400",
-                )}
-              >
+              <span className={cn("ml-1.5 tabular-nums", filter === f.id ? "text-white/70" : "text-ink-400")}>
                 {counts[f.id]}
               </span>
             </button>
@@ -210,11 +199,11 @@ export function RosterDrawer({
         </div>
       </div>
 
-      {mutateError ? (
-        <p className="mx-5 mt-3 rounded-lg bg-rose-50 px-3 py-2 text-[12.5px] text-rose-700 ring-1 ring-inset ring-rose-200">
-          {mutateError}
+      {notice && (
+        <p role="status" className="px-5 py-2 bg-emerald-50 text-sm">
+          {notice}
         </p>
-      ) : null}
+      )}
 
       {loading ? (
         <p className="py-12 text-center text-[13px] text-ink-500">Đang đọc danh sách…</p>
@@ -232,9 +221,9 @@ export function RosterDrawer({
             <tr>
               <th className="w-14 text-center">{target.paper ? "Ghế" : "Máy"}</th>
               <th>Mã SV</th>
-              <th>Họ tên</th>
+              <th>Họ và tên</th>
               <th>Lớp</th>
-              <th>Trạng thái</th>
+              <th>Trạng thái dự thi</th>
               <th className="text-right">Thao tác</th>
             </tr>
           </thead>
@@ -257,16 +246,17 @@ export function RosterDrawer({
                   </td>
                   <td className="whitespace-nowrap text-right">
                     <button
-                      onClick={() => setEditing(editing?.maSv === r.maSv ? null : r)}
+                      onClick={() => {
+                        resetMutationError(null);setNotice("");
+                        setEditing(editing?.maSv === r.maSv ? null : r);
+                      }}
                       disabled={busy}
                       className={cn(
                         "focus-ring rounded px-2 py-1 text-[12px] font-medium text-ink-500 transition-opacity hover:bg-ink-100 hover:text-ink-800",
-                        editing?.maSv === r.maSv
-                          ? "opacity-100"
-                          : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+                        editing?.maSv === r.maSv ? "opacity-100" : "text-accent-700",
                       )}
                     >
-                      {meta ? "Sửa" : "Đánh dấu"}
+                      {meta ? "Sửa trạng thái" : "Đánh dấu"}
                     </button>
                   </td>
                 </tr>
@@ -284,105 +274,28 @@ export function RosterDrawer({
 
       {editing ? (
         <div className="sticky bottom-0 border-t border-ink-200 bg-white p-4 shadow-pop">
-          <StatusEditor
-            entry={editing}
+          <StatusForm
+            key={editing.maSv}
+            student={editing}
+            fixed
+            initial={target.maMon}
+            courses={[{ code: target.maMon, name: target.tenMon }]}
+            records={statuses ?? []}
             busy={busy}
+            error={mutateError}
             onCancel={() => setEditing(null)}
-            onApply={applyStatus}
+            onSave={async (course, status, note) => {
+              const ok = status
+                ? await setStatus({ maSv: editing.maSv, maMon: course, trangThai: status, lyDo: note })
+                : await clearStatus(editing.maSv, course);
+              if (ok) {
+                setNotice("Đã cập nhật " + editing.hoTen + " · " + course);
+                setEditing(null);
+              }
+            }}
           />
         </div>
       ) : null}
     </Drawer>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Ô sửa trạng thái                                                    */
-/* ------------------------------------------------------------------ */
-
-function StatusEditor({
-  entry,
-  busy,
-  onCancel,
-  onApply,
-}: {
-  entry: RosterEntry;
-  busy: boolean;
-  onCancel: () => void;
-  onApply: (entry: RosterEntry, trangThai: ExamStatus | null, lyDo: string | null) => void;
-}) {
-  const [trangThai, setTrangThai] = useState<ExamStatus | "">(entry.trangThai ?? "");
-  const [lyDo, setLyDo] = useState(entry.lyDo ?? "");
-
-  return (
-    <div className="rounded-lg bg-ink-50 p-3 ring-1 ring-inset ring-ink-200">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-[12.5px] font-semibold text-ink-900">
-          {entry.hoTen}
-          <span className="ml-1.5 font-mono text-[11.5px] font-normal text-ink-400">
-            {entry.maSv}
-          </span>
-        </p>
-        <button
-          onClick={onCancel}
-          className="focus-ring text-[11.5px] text-ink-500 hover:text-ink-800"
-        >
-          Huỷ
-        </button>
-      </div>
-
-      <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_1.4fr]">
-        <Field label="Trạng thái">
-          <select
-            className={cn(selectClass, "text-[13px]")}
-            value={trangThai}
-            onChange={(e) => setTrangThai(e.target.value as ExamStatus | "")}
-          >
-            <option value="">Bình thường</option>
-            <option value="CHUA_NOP_HOC_PHI">Chưa nộp học phí (tạm thời)</option>
-            <option value="CAM_THI">Cấm thi hẳn</option>
-          </select>
-        </Field>
-        <Field label="Ghi chú / lý do">
-          <input
-            className={cn(inputClass, "text-[13px]")}
-            value={lyDo}
-            onChange={(e) => setLyDo(e.target.value)}
-            placeholder="Ví dụ: nợ học phí HK1, kỷ luật thi hộ"
-            maxLength={255}
-          />
-        </Field>
-      </div>
-
-      <div className="mt-2.5 flex items-center justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy}>
-          Đóng
-        </Button>
-        <Button
-          size="sm"
-          variant="primary"
-          disabled={busy}
-          onClick={() => onApply(entry, trangThai || null, lyDo.trim() || null)}
-        >
-          {busy ? "Đang lưu…" : trangThai ? "Lưu trạng thái" : "Bỏ đánh dấu"}
-        </Button>
-      </div>
-
-      {trangThai ? (
-        <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-ink-500">
-          {trangThai === "CAM_THI" ? (
-            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-rose-500" />
-          ) : (
-            <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
-          )}
-          {examStatusOf(trangThai)?.plain}
-        </p>
-      ) : (
-        <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-ink-500">
-          <UserCheck className="mt-0.5 h-3 w-3 shrink-0 text-emerald-500" />
-          Sinh viên được dự thi bình thường.
-        </p>
-      )}
-    </div>
   );
 }

@@ -9,7 +9,7 @@ const subject: Subject = {
 };
 const lab: Room = {
   maPhong: "A201", tenPhong: "A201", toaNha: "A", tang: 2, loaiPhong: "Lab",
-  sucChua: 30, sucChuaVatLy: 60, heDieuHanh: "Windows", tinhTrang: "Working", phanMem: ["SQL"],
+  sucChua: 30, sucChuaVatLy: 30, heDieuHanh: "Windows", tinhTrang: "Working", phanMem: ["SQL"],
 };
 
 describe("Phòng và chỗ thi", () => {

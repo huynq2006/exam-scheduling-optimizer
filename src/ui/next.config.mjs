@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  devIndicators: false,
   async redirects() {
     return [
       { source: "/dashboard", destination: "/overview", permanent: false },

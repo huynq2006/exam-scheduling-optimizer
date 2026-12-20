@@ -35,6 +35,7 @@ export async function GET(request: Request) {
   try {
     const [rows, classes] = await Promise.all([
       searchStudents({
+        offset:Number(url.searchParams.get("offset")??0),
         keyword,
         maMon,
         lop,
