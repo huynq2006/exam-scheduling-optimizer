@@ -6,6 +6,7 @@ import { usePlans } from "@/lib/use-plans";
 import { useDataset } from "@/lib/dataset";
 import { useApp } from "@/lib/store";
 import { checkExams } from "@/lib/check-exams";
+import { sameSlotForSubjects } from "@/lib/solver-params";
 import { formatDate, weekdayOf } from "@/lib/utils";
 import { Badge, Button, Card, CardHeader, PageHeader, Stat } from "@/components/ui";
 import { BookOpen, CalendarDays, DoorOpen, Users } from "lucide-react";
@@ -26,7 +27,10 @@ export default function Overview() {
         Không đọc được dữ liệu. Thử lại
       </Button>
     );
-  const { errors, issues, warnings, blocked } = checkExams(data, params.sameSlot);
+  const { errors, issues, warnings, blocked } = checkExams(
+    data,
+    sameSlotForSubjects(data.subjects, params.sameSlot),
+  );
   const next = drafts.some((d) => Number(d.base) === (published?.maPa ?? 0))
     ? ["/review", "Duyệt và công bố lịch thi"]
     : published

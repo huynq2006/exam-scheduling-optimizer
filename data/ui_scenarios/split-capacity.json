@@ -1,0 +1,67 @@
+{
+  "description": "5 students, 2 compatible rooms x 2 seats, 2 slots.",
+  "students": [
+    "SV20260001",
+    "SV20260002",
+    "SV20260003",
+    "SV20260004",
+    "SV20260005"
+  ],
+  "subjects": [
+    {
+      "maMon": "FIX1001",
+      "tenMon": "Fixture chia ca",
+      "soTinChi": 3,
+      "thoiLuongPhut": 60,
+      "hinhThuc": "On-screen",
+      "phanMem": []
+    }
+  ],
+  "rooms": [
+    {
+      "maPhong": "FX1001",
+      "tenPhong": "Fixture room 1",
+      "toaNha": "F",
+      "tang": 1,
+      "sucChua": 2,
+      "loaiPhong": "Lab",
+      "heDieuHanh": "Windows 11",
+      "tinhTrang": "Working",
+      "phanMem": []
+    },
+    {
+      "maPhong": "FX1002",
+      "tenPhong": "Fixture room 2",
+      "toaNha": "F",
+      "tang": 1,
+      "sucChua": 2,
+      "loaiPhong": "Lab",
+      "heDieuHanh": "Windows 11",
+      "tinhTrang": "Working",
+      "phanMem": []
+    }
+  ],
+  "slots": [
+    {
+      "maKhung": 1,
+      "ngayThi": "2027-01-04",
+      "caThi": 1,
+      "gioBd": "07:00",
+      "gioKt": "09:00"
+    },
+    {
+      "maKhung": 2,
+      "ngayThi": "2027-01-04",
+      "caThi": 2,
+      "gioBd": "09:30",
+      "gioKt": "11:30"
+    }
+  ],
+  "enrollment": [
+    {"maSv": "SV20260001", "maMon": "FIX1001"},
+    {"maSv": "SV20260002", "maMon": "FIX1001"},
+    {"maSv": "SV20260003", "maMon": "FIX1001"},
+    {"maSv": "SV20260004", "maMon": "FIX1001"},
+    {"maSv": "SV20260005", "maMon": "FIX1001"}
+  ]
+}

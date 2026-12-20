@@ -327,9 +327,54 @@ Tham số: `số sinh viên`, `số học phần`, `số phòng`, `số ngày th
 
 Script ghi vào **master** qua `src/backend/db_helper.py`, dùng `DB_MASTER_HOST` (tên trong Docker). Nếu chạy ngoài Docker thì phải đổi biến đó sang `127.0.0.1` và cổng `23306`.
 
+## 10. Fixture kiểm thử các kịch bản trên UI
+
+Các fixture nhỏ nằm trong `data/ui_scenarios/`. Xem danh sách:
+
+```powershell
+python scripts/load_ui_fixture.py --list
+```
+
+Mỗi lần chỉ nạp **một** kịch bản. Loader thay toàn bộ dữ liệu đầu vào, trạng thái cấm thi,
+và các phương án đã lưu trong database được cấu hình; chỉ dùng trên database kiểm thử:
+
+```powershell
+python scripts/load_ui_fixture.py exact-capacity --confirm-reset
+```
+
+Các tên fixture được liệt kê bởi `--list`. Sau khi nạp, mở **Dữ liệu xếp lịch** (`/exam-data`),
+bấm **Tải lại dữ liệu**, rồi vào **Lập lịch thi** (`/schedule-run`).
+
+| Fixture | Dữ liệu/kết quả cần kiểm tra |
+|---|---|
+| `exact-capacity` | 4 sinh viên, 2 phòng x 2 chỗ, 1 ca; tạo lịch nháp đủ 4 lượt. Dùng để thử ba cấu hình mẫu và luồng hủy hộp thoại công bố. |
+| `split-capacity` | 5 sinh viên, tổng 4 chỗ mỗi ca, 2 ca; bỏ chọn “thi cùng giờ” nếu cần, rồi kiểm tra chia ca. |
+| `insufficient-capacity` | 9 sinh viên nhưng tổng sức chứa cả kỳ là 8; UI báo thiếu sức chứa và khóa nút xếp lịch. |
+| `maintenance-software` | Phần mềm yêu cầu chỉ có ở phòng bảo trì; UI báo không có phòng phù hợp. |
+| `one-slot-student-conflict` | Một sinh viên đăng ký hai môn nhưng chỉ có một ca; kiểm tra thông báo lượt chưa xếp. |
+| `overlapping-slots` | Hai ca 07:00–09:00 và 08:00–10:00; kiểm tra không xếp một sinh viên vào cả hai ca. |
+| `long-exam-no-slot` | Môn 240 phút, ca 120 phút; UI báo không có ca đủ dài và khóa nút. |
+| `no-enrollments` | Danh mục/phòng/ca hợp lệ nhưng không có đăng ký; UI báo lý do và không cho chạy. |
+
+Một số kết quả trong bảng kịch bản cũ không thể quan sát nguyên trạng trên UI hiện tại: kiểm tra
+trước khi chạy chặn trường hợp thiếu sức chứa, thiếu phòng tương thích và ca quá ngắn; API cũng
+không lưu phương án nếu còn lượt chưa xếp. Fixture vẫn dùng được để xác nhận cảnh báo/validation.
+
+`invalid-course-cli.json` là fixture **chỉ dành cho bộ giải CLI**, không thể nạp vào MySQL vì
+khóa ngoại `dang_ky_mon.ma_mon` yêu cầu môn tồn tại. Kiểm tra bằng:
+
+```powershell
+Get-Content data/ui_scenarios/invalid-course-cli.json -Raw | python src/algo/solve_cli.py
+```
+
+Lệnh này phải báo mã môn `NOT_IN_CATALOG` không tồn tại. Các kịch bản cấu hình/hoàn tác, tham số
+ngoài giới hạn, hủy hộp thoại xác nhận và thiếu giám thị không cần fixture database (giám thị
+hiện chưa được hỗ trợ). Dùng `exact-capacity` cho luồng cấu hình; hủy xác nhận ở bước công bố
+trên trang `/review`.
+
 ---
 
-## 10. Bảng tra lỗi nhanh
+## 11. Bảng tra lỗi nhanh
 
 | Thông báo | Nguyên nhân | Sửa |
 |---|---|---|

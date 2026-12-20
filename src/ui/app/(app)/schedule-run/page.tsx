@@ -6,6 +6,7 @@ import { Check, Play, Loader2 } from "lucide-react";
 import { useDataset } from "@/lib/dataset";
 import { useApp } from "@/lib/store";
 import { checkExams } from "@/lib/check-exams";
+import { sameSlotForSubjects } from "@/lib/solver-params";
 import { SCHEDULING_PROFILES, profileName } from "@/lib/data";
 import { formatDateTime, HINH_THUC_LABEL } from "@/lib/utils";
 import { statusOf } from "@/lib/labels";
@@ -41,7 +42,7 @@ export default function CreatePlan() {
     return () => clearInterval(timer);
   }, [running]);
   const SUBJECTS = data.subjects;
-  const sameSlot = draft.sameSlot ?? SUBJECTS.filter((s) => s.hinhThuc === "Paper").map((s) => s.maMon);
+  const sameSlot = sameSlotForSubjects(SUBJECTS, draft.sameSlot);
   const { courses, blocked, errors, issues, warnings } = checkExams(data, sameSlot);
   const filtered = courses.filter(
     ({ subject: s }) =>
@@ -66,7 +67,9 @@ export default function CreatePlan() {
   async function submit(run: boolean) {
     if (running || (run && blocked)) return;
     setCreated(false);
-    saveParams(draft);
+    const paramsToSave = { ...draft, sameSlot };
+    setDraft(paramsToSave);
+    saveParams(paramsToSave);
     setError("");
     if (!run) {
       setMessage("Đã lưu cấu hình trên trình duyệt này.");
@@ -76,7 +79,7 @@ export default function CreatePlan() {
     setSeconds(0);
     setRunning(true);
     try {
-      const response = await runSolver({ ...draft, sameSlot });
+      const response = await runSolver(paramsToSave);
       if (response.ok) {
         setCreated(true);
         setMessage(response.message);

@@ -1,0 +1,39 @@
+{
+  "description": "A 240-minute exam has only a 120-minute slot; UI validation should block scheduling.",
+  "students": ["SV20260001"],
+  "subjects": [
+    {
+      "maMon": "FIX1001",
+      "tenMon": "Fixture môn thi 240 phút",
+      "soTinChi": 3,
+      "thoiLuongPhut": 240,
+      "hinhThuc": "On-screen",
+      "phanMem": []
+    }
+  ],
+  "rooms": [
+    {
+      "maPhong": "FX1001",
+      "tenPhong": "Fixture room",
+      "toaNha": "F",
+      "tang": 1,
+      "sucChua": 5,
+      "loaiPhong": "Lab",
+      "heDieuHanh": "Windows 11",
+      "tinhTrang": "Working",
+      "phanMem": []
+    }
+  ],
+  "slots": [
+    {
+      "maKhung": 1,
+      "ngayThi": "2027-01-04",
+      "caThi": 1,
+      "gioBd": "07:00",
+      "gioKt": "09:00"
+    }
+  ],
+  "enrollment": [
+    {"maSv": "SV20260001", "maMon": "FIX1001"}
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "subjects": [
+    {
+      "maMon": "FIX1001",
+      "thoiLuongPhut": 60,
+      "hinhThuc": "On-screen",
+      "phanMem": []
+    }
+  ],
+  "rooms": [
+    {
+      "maPhong": "FX1001",
+      "sucChua": 5,
+      "tinhTrang": "Working",
+      "loaiPhong": "Lab",
+      "phanMem": []
+    }
+  ],
+  "slots": [
+    {
+      "maKhung": 1,
+      "ngayThi": "2027-01-04",
+      "caThi": 1,
+      "gioBd": "07:00",
+      "gioKt": "09:00"
+    }
+  ],
+  "students": [{"maSv": "SV20260001", "lop": "CNTT1"}],
+  "enrollment": [{"maSv": "SV20260001", "maMon": "NOT_IN_CATALOG"}],
+  "params": {
+    "timeLimit": 10,
+    "workers": 1,
+    "seed": 42
+  }
+}

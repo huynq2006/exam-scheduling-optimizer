@@ -1,0 +1,37 @@
+{
+  "description": "Valid catalog, room and slot but no course registrations.",
+  "students": ["SV20260001"],
+  "subjects": [
+    {
+      "maMon": "FIX1001",
+      "tenMon": "Fixture chưa có đăng ký",
+      "soTinChi": 3,
+      "thoiLuongPhut": 60,
+      "hinhThuc": "On-screen",
+      "phanMem": []
+    }
+  ],
+  "rooms": [
+    {
+      "maPhong": "FX1001",
+      "tenPhong": "Fixture room",
+      "toaNha": "F",
+      "tang": 1,
+      "sucChua": 5,
+      "loaiPhong": "Lab",
+      "heDieuHanh": "Windows 11",
+      "tinhTrang": "Working",
+      "phanMem": []
+    }
+  ],
+  "slots": [
+    {
+      "maKhung": 1,
+      "ngayThi": "2027-01-04",
+      "caThi": 1,
+      "gioBd": "07:00",
+      "gioKt": "09:00"
+    }
+  ],
+  "enrollment": []
+}
