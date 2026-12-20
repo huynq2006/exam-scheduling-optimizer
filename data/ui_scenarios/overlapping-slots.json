@@ -1,0 +1,55 @@
+{
+  "description": "One student has two exams in distinct slots whose times overlap.",
+  "students": ["SV20260001"],
+  "subjects": [
+    {
+      "maMon": "FIX1001",
+      "tenMon": "Fixture môn A",
+      "soTinChi": 3,
+      "thoiLuongPhut": 60,
+      "hinhThuc": "On-screen",
+      "phanMem": []
+    },
+    {
+      "maMon": "FIX1002",
+      "tenMon": "Fixture môn B",
+      "soTinChi": 3,
+      "thoiLuongPhut": 60,
+      "hinhThuc": "On-screen",
+      "phanMem": []
+    }
+  ],
+  "rooms": [
+    {
+      "maPhong": "FX1001",
+      "tenPhong": "Fixture room",
+      "toaNha": "F",
+      "tang": 1,
+      "sucChua": 5,
+      "loaiPhong": "Lab",
+      "heDieuHanh": "Windows 11",
+      "tinhTrang": "Working",
+      "phanMem": []
+    }
+  ],
+  "slots": [
+    {
+      "maKhung": 1,
+      "ngayThi": "2027-01-04",
+      "caThi": 1,
+      "gioBd": "07:00",
+      "gioKt": "09:00"
+    },
+    {
+      "maKhung": 2,
+      "ngayThi": "2027-01-04",
+      "caThi": 2,
+      "gioBd": "08:00",
+      "gioKt": "10:00"
+    }
+  ],
+  "enrollment": [
+    {"maSv": "SV20260001", "maMon": "FIX1001"},
+    {"maSv": "SV20260001", "maMon": "FIX1002"}
+  ]
+}
